@@ -68,5 +68,8 @@ jobs:
           git log --reverse --format='- %s (%h)' \
             --invert-grep --grep="^${GITHUB_REF_NAME#v}\$" \
             "$prev..$GITHUB_REF_NAME" > notes.md
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
+          # A version with a hyphen is a prerelease.
+          pre=
+          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag $pre \
             --title "$GITHUB_REF_NAME" --notes-file notes.md
