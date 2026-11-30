@@ -172,6 +172,14 @@ A new API. See "Migration from version 7" in the README.
   skip an entry by its PAX size and ignore a PAX or GNU header that
   has no entry after it. (GHSA-p7rf-cx2m-qgrr, GHSA-9239-v992-p74f,
   GHSA-9hmx-4f52-v64x, GHSA-8h4g-6p7x-m3c9)
+- The parser reads the same entries as GNU tar and bsdtar from an
+  archive with a header that it refused before. The link name of an
+  entry that is not a link is ignored, and such an entry has no
+  `linkpath`. A link can have its target only in a PAX header or a
+  GNU long link header. A meta header can have an empty name. After
+  a header that is still refused, the body is skipped, and the next
+  entry does not get the pending PAX fields and long names.
+  (GHSA-qm2x-gh7j-rqqf)
 
 ### Bug fixes
 

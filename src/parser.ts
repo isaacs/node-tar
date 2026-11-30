@@ -102,6 +102,8 @@ export class Parser<E extends EntryData = EntryData> {
   #gex?: Pax
   #ended: boolean = false
   #sawValid?: boolean
+  // The body that the parser skips is the body of a refused header.
+  #refused: boolean = false
   #entryEnd: boolean = false
   // 0: reading, 1: the end is found, 2: the end event is returned
   #done: number = 0
@@ -257,7 +259,8 @@ export class Parser<E extends EntryData = EntryData> {
       this.position = this.offset
       this.#entry = undefined
     }
-    if (!entry?.invalid) this.#sawValid = true
+    if (!entry?.invalid && !this.#refused) this.#sawValid = true
+    this.#refused = false
     this.#state = HEADER
   }
 
@@ -275,7 +278,8 @@ export class Parser<E extends EntryData = EntryData> {
       this.#entry = undefined
       this.#meta = undefined
       this.#state = HEADER
-      if (!entry?.invalid) this.#sawValid = true
+      if (!entry?.invalid && !this.#refused) this.#sawValid = true
+      this.#refused = false
       this.#entryEnd = state === BODY
       this.warn(
         'TAR_BAD_ARCHIVE',
@@ -316,6 +320,7 @@ export class Parser<E extends EntryData = EntryData> {
     try {
       header = new Header(buf, off, ex, this.#gex)
     } catch (er) {
+      this.#ex = this.#longPath = this.#longLinkpath = undefined
       this.warn('TAR_ENTRY_INVALID', er as Error)
       return
     }
@@ -335,27 +340,23 @@ export class Parser<E extends EntryData = EntryData> {
       return
     }
 
-    if (!header.cksumValid) {
-      this.warn('TAR_ENTRY_INVALID', 'checksum failure', { header })
-      return
-    }
-    if (!header.path) {
-      this.warn('TAR_ENTRY_INVALID', 'path is required', { header })
-      return
-    }
     const type = header.type
-    const link = type === 'Link' || type === 'SymbolicLink'
-    if (link && !header.linkpath) {
-      this.warn('TAR_ENTRY_INVALID', 'linkpath required', { header })
+    const meta = metaTypes.has(type)
+    if (!header.cksumValid) {
+      this.#refuse(header, 'checksum failure', false)
       return
     }
+    // Other tar programs do not use the name of a meta entry.
+    if (!header.path && !meta) {
+      this.#refuse(header, 'path is required', true)
+      return
+    }
+    // The target of a link can be in a PAX header or a GNU long name.
     if (
-      !link &&
-      header.linkpath &&
-      type !== 'ExtendedHeader' &&
-      type !== 'GlobalExtendedHeader'
+      (type === 'Link' || type === 'SymbolicLink') &&
+      !(ex?.linkpath ?? header.linkpath)
     ) {
-      this.warn('TAR_ENTRY_INVALID', 'linkpath forbidden', { header })
+      this.#refuse(header, 'linkpath required', true)
       return
     }
 
@@ -366,7 +367,7 @@ export class Parser<E extends EntryData = EntryData> {
     // A meta entry or an ignored entry is valid tar also.
     if (!size) this.#sawValid = true
 
-    if (metaTypes.has(type)) {
+    if (meta) {
       if (size > this.maxMetaEntrySize) {
         this.#state = IGNORE
       } else if (size > 0) {
@@ -395,6 +396,23 @@ export class Parser<E extends EntryData = EntryData> {
       this.#entryEnd = !entry.ignore
     }
     return { type: 'entry', entry }
+  }
+
+  // Warn about a header that is not valid. The pending PAX fields
+  // and GNU long names described this header, so the next header
+  // does not get them. `sized` means that the size in the header is
+  // reliable, and then the parser skips the body.
+  #refuse(header: Header, message: string, sized: boolean) {
+    this.#ex = this.#longPath = this.#longLinkpath = undefined
+    const size = (sized && header.size) || 0
+    if (size) {
+      this.#header = header
+      this.#remain = size
+      this.#blockRemain = 512 * Math.ceil(size / 512)
+      this.#state = IGNORE
+      this.#refused = true
+    }
+    this.warn('TAR_ENTRY_INVALID', message, { header })
   }
 
   #applyMeta(meta: Uint8Array) {

@@ -117,6 +117,15 @@ describe('EntryData', () => {
     })
   })
 
+  test('only a link has a linkpath', () => {
+    const ex = new Pax({ linkpath: 'bar.txt' })
+    for (const type of ['File', 'Directory'] as const) {
+      const h = header({ type, size: 0, linkpath: 'short' })
+      assert.equal(new EntryData(h).linkpath, undefined)
+      assert.equal(new EntryData(h, ex).linkpath, undefined)
+    }
+  })
+
   test('win32 changes backslashes', () => {
     const h = header({ path: 'a\\b', type: 'Link', linkpath: 'c\\d' })
     assert.match(new EntryData(h), { path: 'a\\b', linkpath: 'c\\d' })

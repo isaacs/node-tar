@@ -1460,8 +1460,8 @@ await list({
 - `TAR_ENTRY_INFO` The entry is changed, and then used. For example,
   the root is removed from an absolute path.
 - `TAR_ENTRY_INVALID` The header is not valid, and the entry is
-  skipped: the checksum is wrong, the path is missing, a link has no
-  `linkpath`, or an entry that is not a link has a `linkpath`.
+  skipped: the checksum is wrong, the path is missing, or a link has
+  no `linkpath`.
 - `TAR_ENTRY_ERROR` The entry is valid, but it cannot be extracted or
   added. In an extraction: an error of the file system, a path with
   `..`, a path or a link target that goes out of the extraction

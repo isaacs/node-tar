@@ -7,13 +7,6 @@
     }
   ],
   [
-    "error",
-    {
-      "message": "TAR_ENTRY_INVALID: checksum failure",
-      "code": "TAR_ENTRY_INVALID"
-    }
-  ],
-  [
     "nullBlock"
   ],
   [

@@ -143,7 +143,8 @@ describe('encode', () => {
     const [read] = [
       ...entriesSync(cat(...blocks, new Uint8Array(512 + 1024))),
     ]
-    assert.match(read, { ...data, path })
+    // A file has no linkpath.
+    assert.match(read, { ...data, path, linkpath: undefined })
   })
 
   test('noPax writes only the header', () => {

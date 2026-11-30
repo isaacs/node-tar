@@ -88,8 +88,11 @@ export class EntryData {
     this.mtime = header.mtime
     this.atime = header.atime
     this.ctime = header.ctime
+    // Only a link has a linkpath. Other tar programs do not use the
+    // link name of an entry of a different type.
+    const link = this.type === 'Link' || this.type === 'SymbolicLink'
     this.linkpath =
-      header.linkpath ?
+      link && header.linkpath ?
         win32 ? winPath(header.linkpath)
         : header.linkpath
       : undefined
@@ -103,7 +106,7 @@ export class EntryData {
       this.#apply(ex)
       // A global header does not set a path or a linkpath.
       if (ex.path != null) this.path = win32 ? winPath(ex.path) : ex.path
-      if (ex.linkpath != null) {
+      if (link && ex.linkpath != null) {
         this.linkpath = win32 ? winPath(ex.linkpath) : ex.linkpath
       }
     }

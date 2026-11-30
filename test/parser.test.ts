@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { assert, describe, test } from 'ubqtest'
-import { Header } from '../src/header.js'
+import { Header, type HeaderData } from '../src/header.js'
 import type { ParserOptions } from '../src/options.js'
 import { Parser, type ParseEvent } from '../src/parser.js'
 import { EntryData } from '../src/read-entry.js'
@@ -686,34 +686,31 @@ describe('bad archives', () => {
     assert.match(p.next(), { type: 'entry', entry: { path: 'next' } })
   })
 
+  // Set the checksum of a header block again after a change to it.
+  const resum = (b: Uint8Array) => {
+    b.fill(0x20, 148, 156)
+    const sum = b.reduce((a, c) => a + c, 0)
+    b.set(Buffer.from(sum.toString(8).padStart(6, '0') + '\0 '), 148)
+    return b
+  }
+  // A header with an empty name field.
+  const noName = (h: HeaderData) => {
+    const b = hdr({ path: 'x', ...h })
+    b[0] = 0
+    return resum(b)
+  }
+
   for (const [name, block, message] of [
     [
       'a bad checksum',
       (b => ((b[0] = 0x7a), b))(file('f')),
       'checksum failure',
     ],
-    [
-      'no path',
-      (() => {
-        // An empty name field, with a valid checksum.
-        const b = hdr({ path: 'x', type: 'File' })
-        b[0] = 0
-        b.fill(0x20, 148, 156)
-        const sum = b.reduce((a, c) => a + c, 0)
-        b.set(Buffer.from(sum.toString(8).padStart(6, '0') + '\0 '), 148)
-        return b
-      })(),
-      'path is required',
-    ],
+    ['no path', noName({ type: 'File' }), 'path is required'],
     [
       'a link with no linkpath',
       hdr({ path: 'l', type: 'SymbolicLink' }),
       'linkpath required',
-    ],
-    [
-      'a file with a linkpath',
-      hdr({ path: 'f', type: 'File', linkpath: 'x' }),
-      'linkpath forbidden',
     ],
   ] as const) {
     test(`${name} is a warning, and the next entry is read`, () => {
@@ -727,6 +724,221 @@ describe('bad archives', () => {
       })
     })
   }
+
+  // GHSA-qm2x-gh7j-rqqf. Other tar programs read each of these
+  // archives as the entries that the test expects.
+  describe('the same entries as other tar programs', () => {
+    // 1024 bytes that are a valid entry, if read as headers.
+    const inner = file('h', 'H'.repeat(512))
+    const body = Buffer.from(inner).toString()
+
+    test('the link name of a file is not used', () => {
+      const data = cat(
+        ent({ path: 'a', type: 'File', linkpath: 'x' }, inner),
+        file('b', 'B'),
+        EOA,
+      )
+      for (const chunks of [
+        [data],
+        chunked(data, 1),
+        chunked(data, 513),
+      ]) {
+        const { warnings, found } = parse(chunks)
+        assert.deepEqual(warnings, [])
+        assert.match(found, [
+          { entry: { path: 'a', linkpath: undefined }, body },
+          { entry: { path: 'b' }, body: 'B' },
+        ])
+        assert.equal(found.length, 2)
+      }
+    })
+
+    test('the link name of a directory is not used', () => {
+      const { warnings, found } = parse([
+        cat(
+          pax([['path', 'P']]),
+          ent({ path: 'd/', type: 'Directory', linkpath: 'x' }),
+          file('P/child', 'C'),
+          EOA,
+        ),
+      ])
+      assert.deepEqual(warnings, [])
+      assert.match(found, [
+        { entry: { path: 'P', type: 'Directory', linkpath: undefined } },
+        { entry: { path: 'P/child', type: 'File' }, body: 'C' },
+      ])
+      assert.equal(found.length, 2)
+    })
+
+    test('a PAX path goes to a file that has a link name', () => {
+      const { warnings, found } = parse([
+        cat(
+          pax([['path', 'P']]),
+          ent({ path: 'f', type: 'File', linkpath: 'x' }),
+          file('q', 'Q'),
+          EOA,
+        ),
+      ])
+      assert.deepEqual(warnings, [])
+      assert.match(found, [
+        { entry: { path: 'P', size: 0 }, body: '' },
+        { entry: { path: 'q' }, body: 'Q' },
+      ])
+      assert.equal(found.length, 2)
+    })
+
+    test('a PAX linkpath on a file is not used', () => {
+      const { warnings, entries } = parse([
+        cat(pax([['linkpath', 'T']]), file('f'), EOA),
+      ])
+      assert.deepEqual(warnings, [])
+      assert.match(entries, [{ path: 'f', linkpath: undefined }])
+    })
+
+    test('a GNU long name header can have a link name', () => {
+      const { warnings, found } = parse([
+        cat(
+          ent(
+            {
+              path: '././@LongLink',
+              type: 'NextFileHasLongPath',
+              linkpath: 'x',
+            },
+            'long/name\0',
+          ),
+          file('f', 'F'),
+          EOA,
+        ),
+      ])
+      assert.deepEqual(warnings, [])
+      assert.match(found, [{ entry: { path: 'long/name' }, body: 'F' }])
+      assert.equal(found.length, 1)
+    })
+
+    test('a meta header can have an empty name', () => {
+      const records = rec('path', 'named')
+      const { warnings, paths } = parse([
+        cat(
+          noName({ type: 'ExtendedHeader', size: records.length }),
+          records,
+          new Uint8Array(512 - records.length),
+          file('f'),
+          EOA,
+        ),
+      ])
+      assert.deepEqual(warnings, [])
+      assert.deepEqual(paths, ['named'])
+    })
+
+    for (const [name, meta] of [
+      ['a PAX header', pax([['linkpath', 'T']])],
+      ['a GNU long link header', longLink('T')],
+    ] as const) {
+      test(`${name} gives the target of a link with no link name`, () => {
+        const { warnings, found } = parse([
+          cat(
+            pax([['path', 'P']]),
+            meta,
+            hdr({ path: 'l', type: 'SymbolicLink' }),
+            file('q', 'Q'),
+            EOA,
+          ),
+        ])
+        assert.deepEqual(warnings, [])
+        assert.match(found, [
+          { entry: { path: 'P', type: 'SymbolicLink', linkpath: 'T' } },
+          { entry: { path: 'q', type: 'File' }, body: 'Q' },
+        ])
+        assert.equal(found.length, 2)
+      })
+    }
+  })
+
+  describe('a refused header', () => {
+    const inner = file('h', 'H'.repeat(512))
+    const badSum = file('f')
+    badSum[0] = 0x7a
+    const throws = hdr({ path: 'path', type: 'File', size: 1 })
+    throws.set([0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], 100)
+
+    for (const [name, block, message] of [
+      [
+        'a link with no linkpath',
+        hdr({ path: 'l', type: 'SymbolicLink', size: 1024 }),
+        'linkpath required',
+      ],
+      [
+        'no path',
+        noName({ type: 'File', size: 1024 }),
+        'path is required',
+      ],
+    ] as const) {
+      test(`${name}: the body is skipped`, () => {
+        const data = cat(block, inner, file('q', 'Q'), EOA)
+        for (const chunks of [
+          [data],
+          chunked(data, 1),
+          chunked(data, 513),
+        ]) {
+          const { warnings, found } = parse(chunks)
+          assert.deepEqual(warnings, [['TAR_ENTRY_INVALID', message]])
+          assert.match(found, [{ entry: { path: 'q' }, body: 'Q' }])
+          assert.equal(found.length, 1)
+        }
+        // In strict mode, the parser continues after the error.
+        const p = new Parser({ strict: true })
+        p.push(data)
+        assert.throws(() => p.next(), { tarCode: 'TAR_ENTRY_INVALID' })
+        assert.match(p.next(), { type: 'entry', entry: { path: 'q' } })
+      })
+
+      test(`${name}: only that header is not a valid archive`, () => {
+        const { warnings, found } = parse([cat(block, inner, EOA)])
+        assert.deepEqual(warnings, [
+          ['TAR_ENTRY_INVALID', message],
+          ['TAR_BAD_ARCHIVE', 'Unrecognized archive format'],
+        ])
+        assert.equal(found.length, 0)
+      })
+    }
+
+    // A pending name of the other kind is used. The names of the
+    // same kind would make the first two headers valid.
+    const paths = [pax([['path', 'P']]), longPath('P')]
+    const links = [pax([['linkpath', 'T']]), longLink('T')]
+    for (const [name, block, message, metas] of [
+      [
+        'a link with no linkpath',
+        hdr({ path: 'l', type: 'SymbolicLink' }),
+        'linkpath required',
+        paths,
+      ],
+      ['no path', noName({ type: 'File' }), 'path is required', links],
+      ['a bad checksum', badSum, 'checksum failure', [...paths, ...links]],
+      [
+        'a header that throws',
+        throws,
+        'invalid base256 encoding',
+        [...paths, ...links],
+      ],
+    ] as const) {
+      test(`${name}: the next entry does not get the pending names`, () => {
+        for (const meta of metas) {
+          const { warnings, entries } = parse([
+            cat(
+              meta,
+              block,
+              hdr({ path: 'q', type: 'SymbolicLink', linkpath: 't' }),
+              EOA,
+            ),
+          ])
+          assert.deepEqual(warnings, [['TAR_ENTRY_INVALID', message]])
+          assert.match(entries, [{ path: 'q', linkpath: 't' }])
+          assert.equal(entries.length, 1)
+        }
+      })
+    }
+  })
 
   test('a PAX header can have a linkpath field', () => {
     const { warnings, paths } = parse([
