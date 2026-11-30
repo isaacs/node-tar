@@ -322,7 +322,7 @@ describe('position', () => {
   })
 
   test('a meta entry with no file entry after it does not count', () => {
-    const data = cat(file('a'), pax([['path', 'b']]), longPath('c'))
+    const data = cat(file('a'), longPath('c'), pax([['path', 'b']]))
     const { parser, paths } = parse([data])
     assert.deepEqual(paths, ['a'])
     assert.equal(parser.position, 512)
@@ -994,6 +994,16 @@ describe('bad archives', () => {
         'two NextFileHasLongLinkpath entries for one entry',
       ],
       [
+        'a GNU long path after a PAX header',
+        cat(pax([['size', '0']]), longPath('long')),
+        'NextFileHasLongPath entry after a PAX header',
+      ],
+      [
+        'a GNU long linkpath after a PAX header',
+        cat(pax([['linkpath', 'pax']]), longLink('gnu')),
+        'NextFileHasLongLinkpath entry after a PAX header',
+      ],
+      [
         'a global PAX size',
         pax([['size', '0']], true),
         'size or path in a global PAX header',
@@ -1266,47 +1276,6 @@ describe('tarmageddon', () => {
 })
 
 describe('pending PAX fields apply to the next file entry only', () => {
-  test('PAX size=0 does not change a GNU long name entry', () => {
-    const { paths } = parse([
-      pax([['size', '0']]),
-      hdr({
-        path: '././@LongLink',
-        type: 'NextFileHasLongPath',
-        size: 512,
-      }),
-      hdr({ path: 'payload-only.txt', type: 'File' }),
-      file('real.txt'),
-      EOA,
-    ])
-    assert.deepEqual(paths, ['payload-only.txt'])
-  })
-
-  test('a large PAX size does not drop a GNU long name', () => {
-    const size = 1024 * 1024 + 1
-    const { entries } = parse([
-      pax([['size', String(size)]]),
-      longPath('long-name.txt'),
-      file('raw-name.txt', 'a'.repeat(size)),
-      EOA,
-    ])
-    assert.match(entries, [{ path: 'long-name.txt', size }])
-  })
-
-  for (const type of ['NextFileHasLongLinkpath'] as const) {
-    test(`PAX size=0 does not change a ${type} entry`, () => {
-      const { paths } = parse([
-        pax([['size', '0']]),
-        hdr({ path: 'meta', type, size: 512 }),
-        // The body of the meta entry. It is an entry if the parser
-        // uses the PAX size for the meta entry.
-        hdr({ path: 'hidden.txt', type: 'File' }),
-        ent({ path: 'l', type: 'SymbolicLink', linkpath: 'x' }),
-        EOA,
-      ])
-      assert.deepEqual(paths, ['l'])
-    })
-  }
-
   test('a local value wins over a global value', () => {
     const { entries } = parse([
       pax([['uid', '1']]),
@@ -1368,8 +1337,8 @@ describe('PAX records are framed by their length', () => {
 
   test('a character that is in two chunks', () => {
     const data = cat(
-      pax([['path', 'Ω/é/日本']]),
       longPath('λ'),
+      pax([['path', 'Ω/é/日本']]),
       file('f'),
       EOA,
     )
@@ -1486,28 +1455,12 @@ describe('PAX numbers are decimal digits only', () => {
 
 describe('a PAX name wins over a GNU long name', () => {
   const link = ent({ path: 'l', type: 'SymbolicLink', linkpath: 'hdr' })
-  test('PAX path, then GNU long path', () => {
-    assert.deepEqual(
-      parse([pax([['path', 'pax']]), longPath('gnu'), file('f'), EOA])
-        .paths,
-      ['pax'],
-    )
-  })
   test('GNU long path, then PAX path', () => {
     assert.deepEqual(
       parse([longPath('gnu'), pax([['path', 'pax']]), file('f'), EOA])
         .paths,
       ['pax'],
     )
-  })
-  test('PAX linkpath, then GNU long linkpath', () => {
-    const { entries } = parse([
-      pax([['linkpath', 'pax']]),
-      longLink('gnu'),
-      link,
-      EOA,
-    ])
-    assert.match(entries, [{ path: 'l', linkpath: 'pax' }])
   })
   test('GNU long linkpath, then PAX linkpath', () => {
     const { entries } = parse([
@@ -1520,8 +1473,8 @@ describe('a PAX name wins over a GNU long name', () => {
   })
   test('GNU long path with a PAX header that has no path', () => {
     const { entries } = parse([
-      pax([['uid', '7']]),
       longPath('gnu'),
+      pax([['uid', '7']]),
       file('f'),
       EOA,
     ])

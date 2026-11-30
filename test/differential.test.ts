@@ -187,6 +187,15 @@ const metas: Variant[] = [
     zero: true,
   },
   {
+    label: 'a PAX header with size 0, then a GNU long name',
+    meta: cat(paxEntry(rec('size', '0')), longName('long')),
+  },
+  {
+    label: 'a PAX header, then a GNU long link name',
+    meta: cat(paxEntry(SIZE), longName('first', 'K')),
+    zero: true,
+  },
+  {
     label: 'a GNU long name, then a PAX header',
     meta: cat(longName('long'), paxEntry(SIZE)),
     zero: true,
@@ -416,19 +425,27 @@ const version = (cmd: string) => {
   return res.status === 0 ? String(res.stdout) : ''
 }
 
-const tarTool = (name: RegExp) => {
+// The version of the tool, and the function that lists each case.
+type Tool = { version: string; list: () => Listing[] }
+
+const tarTool = (name: RegExp): Tool | undefined => {
   const cmd = ['tar', 'bsdtar', 'gtar'].find(c => name.test(version(c)))
-  return (
-    cmd &&
-    ((): Listing[] =>
-      cases.map(({ data }) => {
-        const res = run(cmd, ['-tf', '-'], data)
-        return {
-          paths: String(res.stdout).split('\n').filter(Boolean).map(trim),
-          clean: res.status === 0 && res.stderr.length === 0,
-        }
-      }))
-  )
+  return cmd === undefined ? undefined : (
+      {
+        version: version(cmd),
+        list: () =>
+          cases.map(({ data }) => {
+            const res = run(cmd, ['-tf', '-'], data)
+            return {
+              paths: String(res.stdout)
+                .split('\n')
+                .filter(Boolean)
+                .map(trim),
+              clean: res.status === 0 && res.stderr.length === 0,
+            }
+          }),
+      }
+    )
 }
 
 // `tarfile` stops with no error at a header that it cannot read. The
@@ -452,30 +469,32 @@ for f in sys.argv[1:]:
     print(json.dumps({'paths': paths, 'clean': clean}))
 `
 
-const python = () => {
+const python = (): Tool | undefined => {
   const cmd = ['python3', 'python'].find(c => /Python 3/.test(version(c)))
-  return (
-    cmd &&
-    ((): Listing[] => {
-      const dir = testdir()
-      const files = cases.map((c, i) => {
-        const file = resolve(dir, `${i}.tar`)
-        nodeFs.writeFileSync(file, c.data)
-        return file
-      })
-      const res = run(cmd, ['-I', '-c', PYTHON, ...files])
-      return String(res.stdout)
-        .split('\n')
-        .filter(Boolean)
-        .map(line => {
-          const { paths, clean } = JSON.parse(line) as Listing
-          return { paths: paths.map(trim), clean }
-        })
-    })
-  )
+  return cmd === undefined ? undefined : (
+      {
+        version: version(cmd),
+        list: () => {
+          const dir = testdir()
+          const files = cases.map((c, i) => {
+            const file = resolve(dir, `${i}.tar`)
+            nodeFs.writeFileSync(file, c.data)
+            return file
+          })
+          const res = run(cmd, ['-I', '-c', PYTHON, ...files])
+          return String(res.stdout)
+            .split('\n')
+            .filter(Boolean)
+            .map(line => {
+              const { paths, clean } = JSON.parse(line) as Listing
+              return { paths: paths.map(trim), clean }
+            })
+        },
+      }
+    )
 }
 
-const tools: Record<string, () => (() => Listing[]) | undefined | ''> = {
+const tools: Record<string, () => Tool | undefined> = {
   bsdtar: () => tarTool(/bsdtar/),
   gnutar: () => tarTool(/GNU tar/),
   python,
@@ -511,14 +530,14 @@ describe('the same entries as other tar programs', () => {
   })
 
   for (const [name, find] of Object.entries(tools)) {
-    const list = isWindows ? undefined : find()
+    const tool = isWindows ? undefined : find()
     const skip =
-      !list &&
+      !tool &&
       !required.includes(name) &&
       `${name} is not installed, or the system is Windows`
     test(name, { skip, timeout: 120000 }, () => {
-      assert(list, `${name} is required, and it is not installed`)
-      const theirs = list()
+      assert(tool, `${name} is required, and it is not installed`)
+      const theirs = tool.list()
       assert.equal(theirs.length, cases.length)
       assert.deepEqual(theirs[0], mine[0])
       const failures: string[] = []
@@ -534,7 +553,11 @@ describe('the same entries as other tar programs', () => {
           failures.push(`${label}: ${a.paths} (${name}: ${b.paths})`)
         }
       })
-      assert.deepEqual(failures, [])
+      // A failure shows the version of the tool.
+      assert.deepEqual(
+        failures.length ? [tool.version, ...failures] : [],
+        [],
+      )
     })
   }
 })

@@ -186,7 +186,7 @@ A new API. See "Migration from version 7" in the README.
   larger than `maxMetaEntrySize` (it was skipped), a PAX record that
   is not valid, a PAX `size` that is not only decimal digits, two PAX
   headers or two GNU long names of the same kind for one entry, a
-  `size`, `path`, or `linkpath` in a global PAX header, a size field
+  GNU long name entry after a PAX header, a `size`, `path`, or `linkpath` in a global PAX header, a size field
   that is not octal digits or a valid base-256 number, a size that is
   not 0 for a link, a device, a FIFO, or a volume header, and a PAX
   size that is not 0 for a directory. (GHSA-5mp5-f8vr-fwgg)

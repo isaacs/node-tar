@@ -397,6 +397,11 @@ export class Parser<E extends EntryData = EntryData> {
       ) {
         this.#abort(`two ${type} entries for one entry`, header)
       }
+      // Python 3.13 does not use the PAX size for the entry after the
+      // GNU long name.
+      if (this.#ex && type.startsWith('NextFile')) {
+        this.#abort(`${type} entry after a PAX header`, header)
+      }
       if (size > 0) {
         this.#meta = new Uint8Array(size)
         this.#metaLen = 0
