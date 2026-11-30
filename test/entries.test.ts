@@ -173,14 +173,30 @@ describe('options', () => {
     onwarn: (code: string, message: string) =>
       warnings.push([code, message]),
     platform: 'win32' as const,
-    maxMetaEntrySize: 100,
+    maxMetaEntrySize: 200,
   })
   const data = cat(tar.subarray(0, tar.length - 1024), file('w\\x'))
   const expect = [
     ['dir/big', 'File', big],
-    ['short', 'File', 'λ long'],
+    ['long/' + 'n'.repeat(150), 'File', 'λ long'],
     ['w/x', 'File', ''],
   ]
+  const tooLarge = {
+    message:
+      'TAR_BAD_ARCHIVE: NextFileHasLongPath entry larger than maxMetaEntrySize',
+  }
+  test('a meta entry over maxMetaEntrySize, async', async () => {
+    await assert.rejects(
+      readAll(data, { maxMetaEntrySize: 100 }),
+      tooLarge,
+    )
+  })
+  test('a meta entry over maxMetaEntrySize, sync', () => {
+    assert.throws(
+      () => readAllSync(data, { maxMetaEntrySize: 100 }),
+      tooLarge,
+    )
+  })
   // The last entry has no end marker after it, and that is valid.
   test('async', async () => {
     const warnings: Warning[] = []

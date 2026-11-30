@@ -427,7 +427,7 @@ test('null block', () => {
     mode: undefined,
     uid: undefined,
     gid: undefined,
-    size: undefined,
+    size: 0,
     mtime: undefined,
     cksum: undefined,
     linkpath: '',
@@ -531,7 +531,7 @@ test('null numeric values do not get written', () => {
     mode: undefined,
     uid: undefined,
     gid: undefined,
-    size: undefined,
+    size: 0,
     mtime: undefined,
     cksum: 1599,
     linkpath: '',
@@ -603,7 +603,7 @@ test('null block, global extended header', () => {
     mode: undefined,
     uid: undefined,
     gid: undefined,
-    size: undefined,
+    size: 0,
     mtime: undefined,
     cksum: undefined,
     linkpath: '',
@@ -657,17 +657,12 @@ test('tarmageddon, ensure that Header prioritizes Pax size', async () => {
 })
 
 test('do not apply ex/gex to meta entries', () => {
-  const normalEntryTypes = new Set([
-    'File',
-    'OldFile',
-    'Link',
-    'SymbolicLink',
-    'CharacterDevice',
-    'BlockDevice',
-    'Directory',
-    'FIFO',
-    'ContiguousFile',
-    'GNUDumpDir',
+  const metaEntryTypes = new Set([
+    'ExtendedHeader',
+    'OldExtendedHeader',
+    'GlobalExtendedHeader',
+    'NextFileHasLongPath',
+    'NextFileHasLongLinkpath',
   ])
 
   for (const type of name.values()) {
@@ -682,7 +677,7 @@ test('do not apply ex/gex to meta entries', () => {
       dev: 5678,
       ino: 9876,
     })
-    if (normalEntryTypes.has(type)) {
+    if (!metaEntryTypes.has(type)) {
       if (h.type === 'Directory') {
         assert.equal(
           h.size,

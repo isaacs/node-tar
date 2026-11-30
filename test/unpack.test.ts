@@ -89,9 +89,6 @@ describe('basic file unpack tests', () => {
     'file.tar': {
       'one-byte.txt': 'a',
     },
-    'global-header.tar': {
-      'one-byte.txt': 'a',
-    },
     'long-pax.tar': {
       ['120-byte-filename-' + 'c'.repeat(102)]: 'c'.repeat(100),
     },
@@ -2338,43 +2335,28 @@ describe('trying to unpack a non-zlib gzip file should fail', () => {
   }
 })
 
-describe('a header that cannot be read', () => {
-  // A number that is not valid.
-  const block = makeTar([{ path: 'bad', type: 'File' }])
-  block.set([0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], 100)
+describe('a header with a size that cannot be read', () => {
+  // The entries before the header are extracted, and no entry after
+  // it.
   const data = Buffer.concat([
-    block,
-    makeTar([{ path: 'good', type: 'File' }, '', '']),
+    makeTar([{ path: 'before', type: 'File' }]),
+    makeTar([{ path: 'PaxHeader/bad', type: 'ExtendedHeader', size: 9 }]),
+    Buffer.concat([Buffer.from('9 size=x\n')], 512),
+    makeTar([{ path: 'after', type: 'File' }, '', '']),
   ])
 
   for (const mode of modes) {
-    test(`${mode} loose`, async () => {
-      const cwd = testdir({})
-      const { warnings } = await runExtract(mode, { cwd }, data)
-      assert.match<unknown>(warnings, [
-        [
-          'TAR_ENTRY_INVALID',
-          'invalid base256 encoding',
-          {
-            name: 'Error',
-            message: 'invalid base256 encoding',
-            tarCode: 'TAR_ENTRY_INVALID',
-            cwd,
-          },
-        ],
-      ])
-      assert.deepEqual(nodeFs.readdirSync(cwd), ['good'])
-    })
-
-    test(`${mode} strict`, async () => {
-      const cwd = testdir({})
-      await assert.rejects(runExtract(mode, { cwd, strict: true }, data), {
-        message: 'invalid base256 encoding',
-        tarCode: 'TAR_ENTRY_INVALID',
-        cwd,
+    for (const strict of [false, true]) {
+      test(`${mode} ${strict ? 'strict' : 'loose'}`, async () => {
+        const cwd = testdir({})
+        await assert.rejects(runExtract(mode, { cwd, strict }, data), {
+          message: 'TAR_BAD_ARCHIVE: invalid PAX size',
+          tarCode: 'TAR_BAD_ARCHIVE',
+          recoverable: false,
+        })
+        assert.deepEqual(nodeFs.readdirSync(cwd), ['before'])
       })
-      assert.deepEqual(nodeFs.readdirSync(cwd), [])
-    })
+    }
   }
 })
 

@@ -1,0 +1,540 @@
+// Compare the entries that this package reads from an archive with
+// the entries that bsdtar, GNU tar, and Python `tarfile` read.
+//
+// Each archive is: the file `first`, a `carrier` entry, the bytes of
+// a complete entry named `hidden`, the file `last`, and the end
+// blocks. The size of `carrier` says if `hidden` is its body or the
+// next entry. Each case writes that size, or a different part of the
+// carrier, in an unusual way. A reader that gets a different size
+// than a second reader shows a different list of entries.
+//
+// The rule: a different program that reads the archive with no error
+// must show each entry that this package shows, in the same order.
+// If this package also gives no warning, the two lists are equal.
+//
+// The environment sets the run:
+// - TAR_DIFF_TOOLS: tools that must be there, for example
+//   "bsdtar,gnutar,python". A tool that is not installed is skipped
+//   if it is not in this list.
+// - TAR_DIFF_SEED, TAR_DIFF_COUNT: the seed and the number of the
+//   random cases.
+import { spawnSync } from 'node:child_process'
+import * as nodeFs from 'node:fs'
+import { resolve } from 'node:path'
+import { assert, describe, test } from 'ubqtest'
+import { Parser } from '../src/parser.js'
+import { cat, isWindows, rec, testdir } from './helpers.js'
+
+type Field = string | Uint8Array
+
+const bytes = (v: Field) =>
+  typeof v === 'string' ? new Uint8Array(Buffer.from(v, 'latin1')) : v
+const octal = (n: number, len: number) =>
+  n.toString(8).padStart(len - 1, '0') + '\0'
+// A base-256 number field of `len` bytes with the first byte `lead`.
+const base256 = (lead: number, n: number, len: number) => {
+  const b = new Uint8Array(len)
+  for (let i = len - 1; i > 0; i--) {
+    b[i] = n % 256
+    n = Math.floor(n / 256)
+  }
+  b[0] = lead
+  return b
+}
+
+type Raw = {
+  name: string
+  size?: Field
+  type?: string
+  link?: string
+  mode?: Field
+  uid?: Field
+  mtime?: Field
+  magic?: string
+  cksum?: (sum: number) => string
+}
+
+// A header block. Each field is written as given, so a field can
+// hold bytes that are not valid.
+const header = (h: Raw) => {
+  const b = new Uint8Array(512)
+  const put = (off: number, v: Field) => b.set(bytes(v), off)
+  put(0, h.name)
+  put(100, h.mode ?? octal(0o644, 8))
+  put(108, h.uid ?? octal(0, 8))
+  put(116, octal(0, 8))
+  put(124, h.size ?? octal(0, 12))
+  put(136, h.mtime ?? octal(0, 12))
+  put(156, h.type ?? '0')
+  put(157, h.link ?? '')
+  put(257, h.magic ?? 'ustar\x0000')
+  b.fill(0x20, 148, 156)
+  let sum = 0
+  for (const c of b) sum += c
+  put(148, (h.cksum ?? (s => octal(s, 7) + ' '))(sum))
+  return b
+}
+
+const pad = (data: Uint8Array) =>
+  cat(data, new Uint8Array((512 - (data.length % 512)) % 512))
+const entry = (h: Raw, body: Field = '') => {
+  const data = bytes(body)
+  return cat(header({ size: octal(data.length, 12), ...h }), pad(data))
+}
+
+const HIDDEN = entry({ name: 'hidden' }, 'x')
+const N = HIDDEN.length
+const SIZE = rec('size', String(N))
+const paxEntry = (body: Field, type = 'x') =>
+  entry({ name: 'PaxHeader/p', type }, body)
+const longName = (name: string, type = 'L') =>
+  entry({ name: '././@LongLink', type }, name + '\0')
+
+// A variant of one part of the carrier. `meta` is the entries before
+// the header of the carrier. `zero` means that `meta` gives the size,
+// so the size field of the carrier is 0 when the variant is alone.
+type Variant = {
+  label: string
+  meta?: Uint8Array
+  zero?: boolean
+  h?: Partial<Raw>
+  // The blocks between `hidden` and `last`.
+  gap?: Uint8Array
+  // The blocks after `last`.
+  end?: Uint8Array
+}
+
+const paxSizes = [
+  String(N),
+  '0' + N,
+  '+' + N,
+  ' ' + N,
+  N + ' ',
+  N + '\0',
+  N + '\0 9',
+  '1_024',
+  N + '.0',
+  N + 'e0',
+  '0x400',
+  '1e3',
+  '',
+  '0',
+  '-1',
+  '9'.repeat(30),
+  new Uint8Array(Buffer.from('１０２４')),
+]
+
+const paxBodies: [string, Field][] = [
+  ['text after the records', cat(SIZE, bytes('garbage'))],
+  ['text before the records', cat(bytes('garbage\n'), SIZE)],
+  ['a record with a short length', cat(bytes('5 x=12345\n'), SIZE)],
+  ['a record with length 0', cat(bytes('0 x=1\n'), SIZE)],
+  ['a record longer than the body', `99 size=${N}\n`],
+  ['a length with a 0 first', `014 size=${N}\n`],
+  ['a length with a + first', `+14 size=${N}\n`],
+  ['a length with a space first', ` 14 size=${N}\n`],
+  ['a record with no newline', `13 size=${N}X`],
+  ['a record with no =', `13 size ${N}\n`],
+  ['a record with no key', cat(bytes('6 =1\n'), SIZE)],
+  ['NUL bytes after the records', cat(SIZE, new Uint8Array(10))],
+  ['NUL bytes before the records', cat(new Uint8Array(10), SIZE)],
+  ['size 0, then the size', cat(rec('size', '0'), SIZE)],
+  ['the size, then size 0', cat(SIZE, rec('size', '0'))],
+  ['a bad size, then the size', cat(rec('size', 'x'), SIZE)],
+  ['the size, then a bad size', cat(SIZE, rec('size', 'x'))],
+  ['SIZE in capitals', rec('SIZE', String(N))],
+  ['a path and the size', cat(rec('path', 'renamed'), SIZE)],
+  ['a path with a NUL', cat(rec('path', 're\0named'), SIZE)],
+  ['a path with no value', cat(rec('path', ''), SIZE)],
+  ['a bad record after a path', cat(rec('path', 'renamed'), bytes('x'))],
+  [
+    'a bad record before a path',
+    cat(bytes('x\n'), rec('path', 'renamed')),
+  ],
+]
+
+const big = 'A'.repeat(1100000)
+
+const metas: Variant[] = [
+  ...paxSizes.map(v => ({
+    label: `PAX size=${JSON.stringify(Buffer.from(bytes(v)).toString())}`,
+    meta: paxEntry(rec('size', bytes(v))),
+    zero: true,
+  })),
+  ...paxBodies.map(([label, body]) => ({
+    label: `PAX body: ${label}`,
+    meta: paxEntry(body),
+    zero: true,
+  })),
+  {
+    label: 'a PAX header of more than 1 MiB',
+    meta: paxEntry(cat(SIZE, rec('comment', big))),
+    zero: true,
+  },
+  {
+    label: 'a GNU long name of more than 1 MiB',
+    meta: longName(big),
+  },
+  { label: 'a GNU long name', meta: longName('n'.repeat(150)) },
+  {
+    label: 'two GNU long names',
+    meta: cat(longName('one'), longName('two')),
+  },
+  { label: 'a GNU long link name', meta: longName('first', 'K') },
+  {
+    label: 'a PAX header, then a GNU long name',
+    meta: cat(paxEntry(SIZE), longName('long')),
+    zero: true,
+  },
+  {
+    label: 'a GNU long name, then a PAX header',
+    meta: cat(longName('long'), paxEntry(SIZE)),
+    zero: true,
+  },
+  {
+    label: 'two PAX headers, the size in the first',
+    meta: cat(paxEntry(SIZE), paxEntry(rec('path', 'renamed'))),
+    zero: true,
+  },
+  {
+    label: 'two PAX headers, the size in the second',
+    meta: cat(paxEntry(rec('size', '0')), paxEntry(SIZE)),
+    zero: true,
+  },
+  {
+    label: 'a global PAX header with the size',
+    meta: paxEntry(SIZE, 'g'),
+    zero: true,
+  },
+  {
+    label: 'a global PAX header with a path',
+    meta: paxEntry(rec('path', 'renamed'), 'g'),
+  },
+  {
+    label: 'a PAX header, then a global PAX header',
+    meta: cat(paxEntry(SIZE), paxEntry(rec('comment', 'c'), 'g')),
+    zero: true,
+  },
+  {
+    label: 'a PAX header of type X',
+    meta: paxEntry(SIZE, 'X'),
+    zero: true,
+  },
+  {
+    label: 'a PAX header with no body',
+    meta: paxEntry(''),
+  },
+]
+
+const sizes: Variant[] = (
+  [
+    ['0', octal(0, 12)],
+    ['short, with a NUL', '2000\0'],
+    ['spaces first', '       2000\0'],
+    ['spaces last', '2000        '],
+    ['12 digits', '000000002000'],
+    ['text after a space', '2000 junk\0'],
+    ['a letter after the digits', '2000x\0'],
+    ['all NUL', ''],
+    ['all spaces', ' '.repeat(12)],
+    ['a NUL first', '\x002000\0'],
+    ['a + first', '+2000\0'],
+    ['a - first', '-2000\0'],
+    ['the digit 8', '8\0'],
+    ['the digit 8 last', '2008\0'],
+    ['hex', '0x400\0'],
+    ['base 256', base256(0x80, N, 12)],
+    ['base 256, first byte 0x81', base256(0x81, N, 12)],
+    ['base 256, first byte 0xc0', base256(0xc0, N, 12)],
+    ['base 256, too large', base256(0x80, 2 ** 60, 12).fill(0x7f, 1, 5)],
+    ['base 256, -1', new Uint8Array(12).fill(0xff)],
+    ['base 256, first byte 0xff', base256(0xff, N, 12)],
+  ] as [string, Field][]
+).map(([label, size]) => ({ label: `size field: ${label}`, h: { size } }))
+
+const types: Variant[] = [
+  '\0',
+  '7',
+  '1',
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  'S',
+  'D',
+  'M',
+  'V',
+  'N',
+  'A',
+  'I',
+  'Z',
+  'x',
+  'X',
+  'g',
+  'L',
+  'K',
+].map(type => ({
+  label: `type ${JSON.stringify(type)}`,
+  h: {
+    type,
+    name: type === '5' ? 'carrier/' : 'carrier',
+    link: type === '1' || type === '2' ? 'first' : '',
+  },
+}))
+
+const numbers: Variant[] = (['mode', 'uid', 'mtime'] as const).flatMap(
+  field => {
+    const len = field === 'mtime' ? 12 : 8
+    return (
+      [
+        ['first byte 0x81', base256(0x81, 1, len)],
+        [
+          'base 256, too large',
+          new Uint8Array(len).fill(0x7f).fill(0x80, 0, 1),
+        ],
+        ['base 256, negative', new Uint8Array(len).fill(0xff)],
+        ['letters', 'zzzzzzz\0'],
+        ['spaces', ' '.repeat(len)],
+      ] as [string, Field][]
+    ).map(([label, v]) => ({
+      label: `${field} field: ${label}`,
+      h: { [field]: v },
+    }))
+  },
+)
+
+const magics: Variant[] = [
+  ['GNU', 'ustar  \0'],
+  ['none', ''],
+  ['no version', 'ustar\0'],
+  ['capitals', 'USTAR\x0000'],
+].map(([label, magic]) => ({ label: `magic: ${label}`, h: { magic } }))
+
+const cksums: Variant[] = (
+  [
+    ['7 digits and a NUL', s => octal(s, 8)],
+    ['7 digits and a space', s => octal(s, 8).slice(0, 7) + ' '],
+    ['a space first', s => ' ' + octal(s, 7)],
+    ['two spaces last', s => octal(s, 7).slice(0, 6) + '  '],
+    ['short', s => s.toString(8) + '\0'],
+    ['wrong', s => octal(s + 1, 7) + ' '],
+  ] as [string, (s: number) => string][]
+).map(([label, cksum]) => ({ label: `checksum: ${label}`, h: { cksum } }))
+
+const layouts: Variant[] = [
+  {
+    label: 'one null block before the last entry',
+    gap: new Uint8Array(512),
+  },
+  {
+    label: 'a block that is not a header before the last entry',
+    gap: new Uint8Array(512).fill(0xff),
+  },
+  { label: 'no end blocks', end: new Uint8Array(0) },
+  { label: 'one end block', end: new Uint8Array(512) },
+]
+
+const dimensions = [metas, sizes, types, numbers, magics, cksums, layouts]
+
+type Case = { label: string; data: Uint8Array }
+
+const build = (variants: Variant[]): Case => {
+  const v: Variant = Object.assign({}, ...variants)
+  const alone = variants.length === 1
+  const h: Raw = {
+    name: 'carrier',
+    size: alone && v.zero ? octal(0, 12) : octal(N, 12),
+    ...Object.assign({}, ...variants.map(v => v.h)),
+  }
+  return {
+    label: variants.map(v => v.label).join(' + ') || 'no change',
+    data: cat(
+      entry({ name: 'first' }),
+      v.meta ?? new Uint8Array(0),
+      header(h),
+      HIDDEN,
+      v.gap ?? new Uint8Array(0),
+      entry({ name: 'last' }),
+      v.end ?? new Uint8Array(1024),
+    ),
+  }
+}
+
+// mulberry32
+const random = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+const seed = Number(process.env.TAR_DIFF_SEED ?? 1)
+const count = Number(process.env.TAR_DIFF_COUNT ?? 150)
+
+const cases: Case[] = [build([])]
+for (const d of dimensions) for (const v of d) cases.push(build([v]))
+const rand = random(seed)
+// The archives of more than 1 MiB are only in the cases above.
+const small = dimensions.map(d =>
+  d.filter(v => !v.meta || v.meta.length < 100000),
+)
+for (let i = 0; i < count; i++) {
+  const picked: Variant[] = []
+  for (const d of small) {
+    if (rand() < 0.4)
+      picked.push(d[Math.floor(rand() * d.length)] as Variant)
+  }
+  if (picked.length > 1) cases.push(build(picked))
+}
+
+type Listing = { paths: string[]; clean: boolean }
+
+const trim = (path: string) => path.replace(/\/+$/, '')
+
+const ours = ({ data }: Case): Listing => {
+  const paths: string[] = []
+  let clean = true
+  const parser = new Parser({ onwarn: () => (clean = false) })
+  parser.push(data)
+  parser.end()
+  try {
+    for (let ev; (ev = parser.next()); ) {
+      if (ev.type === 'entry') paths.push(trim(ev.entry.path))
+    }
+  } catch {
+    clean = false
+  }
+  return { paths, clean }
+}
+
+const run = (cmd: string, args: string[], input?: Uint8Array) =>
+  spawnSync(cmd, args, { input, maxBuffer: 1 << 26 })
+
+const version = (cmd: string) => {
+  const res = run(cmd, ['--version'])
+  return res.status === 0 ? String(res.stdout) : ''
+}
+
+const tarTool = (name: RegExp) => {
+  const cmd = ['tar', 'bsdtar', 'gtar'].find(c => name.test(version(c)))
+  return (
+    cmd &&
+    ((): Listing[] =>
+      cases.map(({ data }) => {
+        const res = run(cmd, ['-tf', '-'], data)
+        return {
+          paths: String(res.stdout).split('\n').filter(Boolean).map(trim),
+          clean: res.status === 0 && res.stderr.length === 0,
+        }
+      }))
+  )
+}
+
+// `tarfile` stops with no error at a header that it cannot read. The
+// listing is clean only if it stopped at a null block or at the end
+// of the file.
+const PYTHON = `
+import json, sys, tarfile
+for f in sys.argv[1:]:
+    paths = []
+    clean = True
+    try:
+        with tarfile.open(f, 'r:') as t:
+            for m in t:
+                paths.append(m.name)
+            end = t.offset
+        with open(f, 'rb') as fh:
+            fh.seek(end)
+            clean = not any(fh.read(512))
+    except Exception:
+        clean = False
+    print(json.dumps({'paths': paths, 'clean': clean}))
+`
+
+const python = () => {
+  const cmd = ['python3', 'python'].find(c => /Python 3/.test(version(c)))
+  return (
+    cmd &&
+    ((): Listing[] => {
+      const dir = testdir()
+      const files = cases.map((c, i) => {
+        const file = resolve(dir, `${i}.tar`)
+        nodeFs.writeFileSync(file, c.data)
+        return file
+      })
+      const res = run(cmd, ['-I', '-c', PYTHON, ...files])
+      return String(res.stdout)
+        .split('\n')
+        .filter(Boolean)
+        .map(line => {
+          const { paths, clean } = JSON.parse(line) as Listing
+          return { paths: paths.map(trim), clean }
+        })
+    })
+  )
+}
+
+const tools: Record<string, () => (() => Listing[]) | undefined | ''> = {
+  bsdtar: () => tarTool(/bsdtar/),
+  gnutar: () => tarTool(/GNU tar/),
+  python,
+}
+
+const isSubsequence = (a: string[], b: string[]) => {
+  let i = 0
+  for (const p of b) if (p === a[i]) i++
+  return i === a.length
+}
+
+const required = (process.env.TAR_DIFF_TOOLS ?? '').split(',')
+
+// Cases where one tool is different from this package and from the
+// two other tools.
+const known: Record<string, RegExp | undefined> = {
+  // bsdtar does not list a volume header.
+  bsdtar: /type "V"/,
+  // Python keeps the text after a NUL in a PAX path. After a GNU long
+  // name entry with no body, it gives an entry with no name.
+  python:
+    /a path with a NUL|size field: (0|all NUL|all spaces) \+ type "L"/,
+}
+
+describe('the same entries as other tar programs', () => {
+  const mine = cases.map(ours)
+
+  test('an archive with no change', () => {
+    assert.deepEqual(mine[0], {
+      paths: ['first', 'carrier', 'last'],
+      clean: true,
+    })
+  })
+
+  for (const [name, find] of Object.entries(tools)) {
+    const list = isWindows ? undefined : find()
+    const skip =
+      !list &&
+      !required.includes(name) &&
+      `${name} is not installed, or the system is Windows`
+    test(name, { skip, timeout: 120000 }, () => {
+      assert(list, `${name} is required, and it is not installed`)
+      const theirs = list()
+      assert.equal(theirs.length, cases.length)
+      assert.deepEqual(theirs[0], mine[0])
+      const failures: string[] = []
+      cases.forEach(({ label }, i) => {
+        const a = mine[i] as Listing
+        const b = theirs[i] as Listing
+        if (
+          b.clean &&
+          !known[name]?.test(label) &&
+          (!isSubsequence(a.paths, b.paths) ||
+            (a.clean && a.paths.length !== b.paths.length))
+        ) {
+          failures.push(`${label}: ${a.paths} (${name}: ${b.paths})`)
+        }
+      })
+      assert.deepEqual(failures, [])
+    })
+  }
+})

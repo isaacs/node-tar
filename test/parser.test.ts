@@ -53,7 +53,8 @@ describe('fixtures', () => {
         try {
           ev = p.next()
         } catch (er) {
-          // Strict mode. The parser continues after the error.
+          // Strict mode, where the parser continues after the error,
+          // or an error that stops the archive.
           const { message, code } = er as Error & { code: string }
           events.push(['error', { message, code }])
           continue
@@ -243,7 +244,7 @@ describe('events', () => {
       ),
     ])
     assert.match(found, [
-      { entry: { path: 'a', size: 0, header: { size: undefined } } },
+      { entry: { path: 'a', size: 0, header: { size: 0 } } },
       { entry: { path: 'b' } },
     ])
   })
@@ -658,32 +659,14 @@ describe('bad archives', () => {
     assert.equal(p.next(), undefined)
   })
 
-  test('a header that throws', () => {
+  test('a number field that is not valid has no value', () => {
     const block = hdr({ path: 'path', type: 'File', size: 1 })
     block.set([0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], 100)
-    assert.throws(() => new Header(block), Error)
-    const data: [string, unknown][] = []
-    const p = new Parser({ onwarn: (_c, m, d) => data.push([m, d]) })
-    p.push(block)
-    assert.equal(p.next(), undefined)
-    assert.match<unknown>(data, [
-      [
-        'invalid base256 encoding',
-        { code: 'TAR_ENTRY_INVALID', tarCode: 'TAR_ENTRY_INVALID' },
-      ],
-    ])
-  })
-
-  test('a header that throws, in strict mode', () => {
-    const block = hdr({ path: 'path', type: 'File', size: 1 })
-    block.set([0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], 100)
-    const p = new Parser({ strict: true })
-    p.push(cat(block, file('next')))
-    assert.throws(() => p.next(), {
-      message: 'invalid base256 encoding',
-      tarCode: 'TAR_ENTRY_INVALID',
-    })
-    assert.match(p.next(), { type: 'entry', entry: { path: 'next' } })
+    assert.equal(new Header(block).mode, undefined)
+    // The checksum is not valid after the change.
+    const { warnings, found } = parse([cat(block, file('next'), EOA)])
+    assert.deepEqual(warnings, [['TAR_ENTRY_INVALID', 'checksum failure']])
+    assert.match(found, [{ entry: { path: 'next' } }])
   })
 
   // Set the checksum of a header block again after a change to it.
@@ -837,7 +820,7 @@ describe('bad archives', () => {
       test(`${name} gives the target of a link with no link name`, () => {
         const { warnings, found } = parse([
           cat(
-            pax([['path', 'P']]),
+            longPath('P'),
             meta,
             hdr({ path: 'l', type: 'SymbolicLink' }),
             file('q', 'Q'),
@@ -858,15 +841,8 @@ describe('bad archives', () => {
     const inner = file('h', 'H'.repeat(512))
     const badSum = file('f')
     badSum[0] = 0x7a
-    const throws = hdr({ path: 'path', type: 'File', size: 1 })
-    throws.set([0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], 100)
 
     for (const [name, block, message] of [
-      [
-        'a link with no linkpath',
-        hdr({ path: 'l', type: 'SymbolicLink', size: 1024 }),
-        'linkpath required',
-      ],
       [
         'no path',
         noName({ type: 'File', size: 1024 }),
@@ -915,12 +891,6 @@ describe('bad archives', () => {
       ],
       ['no path', noName({ type: 'File' }), 'path is required', links],
       ['a bad checksum', badSum, 'checksum failure', [...paths, ...links]],
-      [
-        'a header that throws',
-        throws,
-        'invalid base256 encoding',
-        [...paths, ...links],
-      ],
     ] as const) {
       test(`${name}: the next entry does not get the pending names`, () => {
         for (const meta of metas) {
@@ -938,6 +908,243 @@ describe('bad archives', () => {
         }
       })
     }
+  })
+
+  describe('the parser cannot know the size or the name of an entry', () => {
+    // A header with these bytes in the size field.
+    const sized = (size: string | number[], h: HeaderData = {}) => {
+      const b = hdr({ path: 'c', type: 'File', ...h })
+      b.fill(0, 124, 136)
+      b.set(typeof size === 'string' ? Buffer.from(size) : size, 124)
+      return resum(b)
+    }
+    const big = 'n'.repeat(300)
+    const cases: [name: string, data: Uint8Array, message: string][] = [
+      [
+        'a PAX header that is too large',
+        pax([['path', big]]),
+        'ExtendedHeader entry larger than maxMetaEntrySize',
+      ],
+      [
+        'a GNU long name that is too large',
+        longPath(big),
+        'NextFileHasLongPath entry larger than maxMetaEntrySize',
+      ],
+      [
+        'a PAX record with no length',
+        ent({ path: 'p', type: 'ExtendedHeader' }, 'path=a\n'),
+        'invalid PAX record',
+      ],
+      [
+        'a PAX record that is longer than the body',
+        ent({ path: 'p', type: 'ExtendedHeader' }, '99 path=a\n'),
+        'invalid PAX record',
+      ],
+      [
+        'a PAX record with a length that is too short',
+        ent({ path: 'p', type: 'ExtendedHeader' }, '3 path=a\n'),
+        'invalid PAX record',
+      ],
+      [
+        'a PAX record with no newline at its end',
+        ent({ path: 'p', type: 'ExtendedHeader' }, '9 path=ab'),
+        'invalid PAX record',
+      ],
+      [
+        'a PAX record with no =',
+        ent({ path: 'p', type: 'ExtendedHeader' }, '7 path\n'),
+        'invalid PAX record',
+      ],
+      [
+        'a bad record in a global PAX header',
+        ent({ path: 'p', type: 'GlobalExtendedHeader' }, 'x'),
+        'invalid PAX record',
+      ],
+      [
+        'a PAX size with a sign',
+        pax([['size', '+1']]),
+        'invalid PAX size',
+      ],
+      [
+        'a PAX size that is not a safe integer',
+        pax([['size', '9'.repeat(30)]]),
+        'invalid PAX size',
+      ],
+      [
+        'two PAX headers',
+        cat(pax([['uid', '7']]), pax([['path', 'second']])),
+        'two ExtendedHeader entries for one entry',
+      ],
+      [
+        'a PAX header of each type',
+        cat(
+          pax([['uid', '7']]),
+          ent({ path: 'p', type: 'OldExtendedHeader' }, rec('uid', '8')),
+        ),
+        'two OldExtendedHeader entries for one entry',
+      ],
+      [
+        'two GNU long paths',
+        cat(longPath('one'), longPath('two')),
+        'two NextFileHasLongPath entries for one entry',
+      ],
+      [
+        'two GNU long linkpaths, with a PAX header between them',
+        cat(longLink('one'), pax([['linkpath', 'pax']]), longLink('two')),
+        'two NextFileHasLongLinkpath entries for one entry',
+      ],
+      [
+        'a global PAX size',
+        pax([['size', '0']], true),
+        'size or path in a global PAX header',
+      ],
+      [
+        'a global PAX path',
+        pax([['path', 'evil']], true),
+        'size or path in a global PAX header',
+      ],
+      [
+        'a global PAX linkpath',
+        pax([['linkpath', '../../etc/passwd']], true),
+        'size or path in a global PAX header',
+      ],
+      ['a size with a letter', sized('2000x'), 'invalid size'],
+      ['a size with a sign', sized('+2000'), 'invalid size'],
+      ['a size with text after a NUL', sized('\x002000'), 'invalid size'],
+      [
+        'a base-256 size with a bad first byte',
+        sized([0x81, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0]),
+        'invalid size',
+      ],
+      [
+        'a negative base-256 size',
+        sized(Array.from({ length: 12 }, () => 0xff)),
+        'invalid size',
+      ],
+      [
+        'a symbolic link with a size',
+        hdr({ path: 'l', type: 'SymbolicLink', linkpath: 't', size: 512 }),
+        'SymbolicLink entry with a body',
+      ],
+      [
+        'a symbolic link with a size and no target',
+        hdr({ path: 'l', type: 'SymbolicLink', size: 512 }),
+        'SymbolicLink entry with a body',
+      ],
+      [
+        'a hard link with a PAX size',
+        cat(
+          pax([['size', '512']]),
+          hdr({ path: 'l', type: 'Link', linkpath: 't' }),
+        ),
+        'Link entry with a body',
+      ],
+      [
+        'a directory with a PAX size',
+        cat(
+          pax([['size', '512']]),
+          hdr({ path: 'd/', type: 'Directory' }),
+        ),
+        'Directory entry with a body',
+      ],
+    ]
+    for (const [name, data, message] of cases) {
+      test(name, () => {
+        const all = cat(file('before'), data, file('after'), EOA)
+        for (const strict of [false, true]) {
+          for (const chunks of [
+            [all],
+            chunked(all, 1),
+            chunked(all, 513),
+          ]) {
+            const p = new Parser({ strict, maxMetaEntrySize: 250 })
+            const paths: string[] = []
+            let error: unknown
+            for (const chunk of [...chunks, undefined]) {
+              if (chunk) p.push(chunk)
+              else p.end()
+              try {
+                for (let ev; (ev = p.next()); ) {
+                  if (ev.type === 'entry') paths.push(ev.entry.path)
+                  assert.notEqual(ev.type, 'end')
+                }
+              } catch (er) {
+                assert.equal(error, undefined)
+                error = er
+              }
+            }
+            assert.match<unknown>(error, {
+              message: `TAR_BAD_ARCHIVE: ${message}`,
+              code: 'TAR_BAD_ARCHIVE',
+              tarCode: 'TAR_BAD_ARCHIVE',
+              recoverable: false,
+            })
+            assert.deepEqual(paths, ['before'])
+            assert.equal(p.next(), undefined)
+          }
+        }
+      })
+    }
+
+    test('a size field with no digits is 0', () => {
+      for (const size of ['', ' '.repeat(12), '        \0']) {
+        const { paths, warnings } = parse([
+          cat(sized(size), file('next'), EOA),
+        ])
+        assert.deepEqual(paths, ['c', 'next'])
+        assert.deepEqual(warnings, [])
+      }
+    })
+
+    test('a size field with spaces around the digits', () => {
+      const { found, warnings } = parse([
+        cat(sized('  1000  '), new Uint8Array(512), file('next'), EOA),
+      ])
+      assert.match(found, [
+        { entry: { path: 'c', size: 512 } },
+        { entry: { path: 'next' } },
+      ])
+      assert.deepEqual(warnings, [])
+    })
+
+    test('a NUL where a PAX record starts is the end of the records', () => {
+      const { paths, warnings } = parse([
+        ent(
+          { path: 'p', type: 'ExtendedHeader' },
+          cat(
+            rec('path', 'named'),
+            new Uint8Array(4),
+            rec('path', 'later'),
+          ),
+        ),
+        file('f'),
+        EOA,
+      ])
+      assert.deepEqual(paths, ['named'])
+      assert.deepEqual(warnings, [])
+    })
+
+    test('the size of a directory in the header is not used', () => {
+      const { paths, warnings } = parse([
+        hdr({ path: 'd/', type: 'Directory', size: 512 }),
+        file('next'),
+        EOA,
+      ])
+      assert.deepEqual(paths, ['d/', 'next'])
+      assert.deepEqual(warnings, [])
+    })
+
+    test('a PAX size is used for an entry of an unknown type', () => {
+      const { ignored, paths } = parse([
+        pax([['size', '512']]),
+        hdr({ path: 's', type: 'SolarisACL' }),
+        file('hidden'),
+        file('next'),
+        EOA,
+      ])
+      assert.match(ignored, [{ path: 's', size: 512 }])
+      assert.deepEqual(paths, ['next'])
+    })
   })
 
   test('a PAX header can have a linkpath field', () => {
@@ -1085,11 +1292,7 @@ describe('pending PAX fields apply to the next file entry only', () => {
     assert.match(entries, [{ path: 'long-name.txt', size }])
   })
 
-  for (const type of [
-    'ExtendedHeader',
-    'GlobalExtendedHeader',
-    'NextFileHasLongLinkpath',
-  ] as const) {
+  for (const type of ['NextFileHasLongLinkpath'] as const) {
     test(`PAX size=0 does not change a ${type} entry`, () => {
       const { paths } = parse([
         pax([['size', '0']]),
@@ -1103,18 +1306,6 @@ describe('pending PAX fields apply to the next file entry only', () => {
       assert.deepEqual(paths, ['l'])
     })
   }
-
-  test('a local size wins over a global size', () => {
-    const { entries } = parse([
-      pax([['size', '512']]),
-      pax([['size', '0']], true),
-      hdr({ path: 'carrier.txt', type: 'File', size: 512 }),
-      hdr({ path: 'hidden.txt', type: 'File' }),
-      EOA,
-    ])
-    assert.equal(entries.length, 1)
-    assert.match(entries, [{ path: 'carrier.txt', size: 512 }])
-  })
 
   test('a local value wins over a global value', () => {
     const { entries } = parse([
@@ -1142,75 +1333,6 @@ describe('pending PAX fields apply to the next file entry only', () => {
       { path: 'g', extended: undefined },
     ])
   })
-
-  test('two local PAX headers are merged', () => {
-    const { entries } = parse([
-      pax([
-        ['path', 'first'],
-        ['uid', '7'],
-      ]),
-      pax([['path', 'second']]),
-      file('f'),
-      EOA,
-    ])
-    assert.match(entries, [{ path: 'second', uid: 7 }])
-  })
-
-  test('a global linkpath and a global path are ignored', () => {
-    const { entries } = parse([
-      pax(
-        [
-          ['linkpath', '../../etc/passwd'],
-          ['path', 'evil'],
-        ],
-        true,
-      ),
-      file('f'),
-      ent({ path: 'l', type: 'SymbolicLink', linkpath: 'safe' }),
-      EOA,
-    ])
-    assert.match(entries, [
-      { path: 'f', linkpath: undefined, globalExtended: { path: 'evil' } },
-      { path: 'l', linkpath: 'safe' },
-    ])
-  })
-  // bsdtar does the same.
-  test('a global size is ignored', () => {
-    const hidden = hdr({ path: 'hidden.txt', type: 'File' })
-    const zero = parse([
-      pax([['size', '0']], true),
-      file('carrier.txt', hidden),
-      file('after.txt', 'after'),
-      EOA,
-    ])
-    assert.match(zero.entries, [
-      { path: 'carrier.txt', size: 512, globalExtended: { size: 0 } },
-      { path: 'after.txt', size: 5 },
-    ])
-    assert.equal(zero.entries.length, 2)
-
-    const large = parse([
-      pax([['size', '512']], true),
-      file('empty.txt'),
-      file('after.txt', 'after'),
-      EOA,
-    ])
-    assert.match(large.entries, [
-      { path: 'empty.txt', size: 0 },
-      { path: 'after.txt', size: 5 },
-    ])
-
-    // The size of a local header is used.
-    const local = parse([
-      pax([['size', '0']], true),
-      pax([['size', '512']]),
-      hdr({ path: 'carrier.txt', type: 'File', size: 0 }),
-      hidden,
-      EOA,
-    ])
-    assert.match(local.entries, [{ path: 'carrier.txt', size: 512 }])
-    assert.equal(local.entries.length, 1)
-  })
 })
 
 describe('PAX records are framed by their length', () => {
@@ -1229,21 +1351,6 @@ describe('PAX records are framed by their length', () => {
     assert.equal(Pax.parseBytes(body).path, path)
     assert.equal(Pax.parse(new Pax({ path }).encodeBody()).path, path)
   })
-
-  for (const [name, body] of Object.entries({
-    'no length': 'path=a\n',
-    'length too long': '99 path=a\n',
-    'length too short': '3 path=a\n',
-    'no newline at the end of the record': '9 path=ab',
-  })) {
-    test(`stop at a record with ${name}`, () => {
-      const parsed = Pax.parseBytes(
-        cat(rec('comment', 'ok'), Buffer.from(body), rec('path', 'later')),
-      )
-      assert.equal(parsed.comment, 'ok')
-      assert.equal(parsed.path, undefined)
-    })
-  }
 
   test('the length counts bytes, also for bytes that are not UTF-8', () => {
     // As text, a record with an invalid sequence has a different
@@ -1429,72 +1536,16 @@ describe('a PAX name wins over a GNU long name', () => {
     ])
     assert.match(entries, [{ path: 'from', linkpath: 'to' }])
   })
-  test('the old GNU long path type', () => {
-    const { paths } = parse([
+  // GNU tar, bsdtar, and Python do not read a name from this type.
+  test('the old GNU long path type is not a long name', () => {
+    const { paths, ignored } = parse([
       ent({ path: 'x', type: 'OldGnuLongPath' }, 'old-gnu\0'),
       ent({ path: 'x', type: 'OldExtendedHeader' }, rec('uid', '9')),
       file('f'),
       EOA,
     ])
-    assert.deepEqual(paths, ['old-gnu'])
-  })
-})
-
-describe('the last GNU long name wins', () => {
-  const link = ent({ path: 'l', type: 'SymbolicLink', linkpath: 'hdr' })
-  test('two GNU long paths', () => {
-    assert.deepEqual(
-      parse([longPath('one'), longPath('two'), file('f'), file('g'), EOA])
-        .paths,
-      ['two', 'g'],
-    )
-  })
-  test('two GNU long linkpaths', () => {
-    const { entries } = parse([
-      longLink('one'),
-      longLink('two'),
-      link,
-      link,
-      EOA,
-    ])
-    assert.match(entries, [
-      { path: 'l', linkpath: 'two' },
-      { path: 'l', linkpath: 'hdr' },
-    ])
-  })
-  test('PAX path, then two GNU long paths', () => {
-    assert.deepEqual(
-      parse([
-        pax([['path', 'pax']]),
-        longPath('one'),
-        longPath('two'),
-        file('f'),
-        EOA,
-      ]).paths,
-      ['pax'],
-    )
-  })
-  test('a PAX path between two GNU long paths', () => {
-    assert.deepEqual(
-      parse([
-        longPath('one'),
-        pax([['path', 'pax']]),
-        longPath('two'),
-        file('f'),
-        EOA,
-      ]).paths,
-      ['pax'],
-    )
-  })
-  test('a PAX linkpath between two GNU long linkpaths', () => {
-    const { entries } = parse([
-      longLink('one'),
-      pax([['linkpath', 'pax']]),
-      longLink('two'),
-      link,
-      EOA,
-    ])
-    assert.match(entries, [{ path: 'l', linkpath: 'pax' }])
+    assert.match(ignored, [{ path: 'x', type: 'OldGnuLongPath' }])
+    assert.deepEqual(paths, ['f'])
   })
 })
 
@@ -1508,19 +1559,23 @@ describe('maxMetaEntrySize', () => {
     EOA,
   )
 
-  test('a meta entry that is too large is skipped', () => {
-    const { paths, warnings } = parse(chunked(data, 100), {
-      maxMetaEntrySize: 250,
-    })
-    assert.deepEqual(paths, ['short', 's2'])
-    assert.deepEqual(warnings, [])
+  test('a meta entry that is too large stops the archive', () => {
+    assert.throws(
+      () => parse(chunked(data, 100), { maxMetaEntrySize: 250 }),
+      {
+        message:
+          'TAR_BAD_ARCHIVE: NextFileHasLongPath entry larger than maxMetaEntrySize',
+      },
+    )
   })
 
   test('the default limit is 1 MiB', () => {
     assert.deepEqual(parse([data]).paths, [name, name])
     assert.equal(new Parser().maxMetaEntrySize, 1024 * 1024)
     const big = 'b'.repeat(1024 * 1024)
-    assert.deepEqual(parse([longPath(big), file('f'), EOA]).paths, ['f'])
+    assert.throws(() => parse([longPath(big), file('f'), EOA]), {
+      tarCode: 'TAR_BAD_ARCHIVE',
+    })
     assert.deepEqual(
       parse([longPath(big.slice(1)), file('f'), EOA]).paths,
       [big.slice(1)],

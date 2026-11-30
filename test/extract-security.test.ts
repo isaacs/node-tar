@@ -796,17 +796,21 @@ describe('resource limits', () => {
       assert.deepEqual(nodeFs.readdirSync(cwd), [])
     })
 
-    test(`a long name entry over maxMetaEntrySize is not used, ${mode}`, async () => {
-      const { cwd, warnings } = await unpack(
-        mode,
-        [
-          longPath('long/' + 'a'.repeat(200)),
-          hdr({ path: 'f', type: 'File' }),
-        ],
-        { maxMetaEntrySize: 100 },
+    test(`a long name entry over maxMetaEntrySize stops the extraction, ${mode}`, async () => {
+      await assert.rejects(
+        unpack(
+          mode,
+          [
+            longPath('long/' + 'a'.repeat(200)),
+            hdr({ path: 'f', type: 'File' }),
+          ],
+          { maxMetaEntrySize: 100 },
+        ),
+        {
+          message:
+            'TAR_BAD_ARCHIVE: NextFileHasLongPath entry larger than maxMetaEntrySize',
+        },
       )
-      assert.deepEqual(warnings, [])
-      assert.deepEqual(nodeFs.readdirSync(cwd), ['f'])
     })
 
     test(`reject a path that is too long, ${mode}`, async () => {
@@ -866,23 +870,17 @@ describe('resource limits', () => {
       assert.equal(read(cwd, 'after.txt'), 'ok')
     })
 
-    for (const strip of [0, 1]) {
-      test(`a global linkpath that is the parent of a file, strip ${strip}, ${mode}`, async () => {
-        const { cwd, warnings } = await unpack(
-          mode,
-          [
-            pax([['linkpath', 'a']], true),
-            ent({ path: 'a/b', type: 'File' }, 'b'),
-            ent({ path: 'a/after.txt', type: 'File' }, 'ok'),
-          ],
-          { strip },
-        )
-        assert.deepEqual(warnings, [])
-        const dir = strip ? cwd : resolve(cwd, 'a')
-        assert.equal(read(dir, 'b'), 'b')
-        assert.equal(read(dir, 'after.txt'), 'ok')
-      })
-    }
+    test(`a global linkpath stops the extraction, ${mode}`, async () => {
+      await assert.rejects(
+        unpack(mode, [
+          pax([['linkpath', 'a']], true),
+          ent({ path: 'a/b', type: 'File' }, 'b'),
+        ]),
+        {
+          message: 'TAR_BAD_ARCHIVE: size or path in a global PAX header',
+        },
+      )
+    })
 
     test(`the extraction ends after an entry that fails, ${mode}`, async () => {
       const { cwd, warnings } = await unpack(mode, [

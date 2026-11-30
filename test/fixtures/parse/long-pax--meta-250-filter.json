@@ -1,69 +1,9 @@
 [
   [
-    "ignoredEntry",
+    "error",
     {
-      "type": "ExtendedHeader",
-      "meta": true,
-      "ignore": true,
-      "path": "PaxHeader/120-byte-filename-ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-      "mode": 420,
-      "uid": 501,
-      "gid": 20,
-      "uname": "isaacs",
-      "gname": "staff",
-      "size": 1282,
-      "mtime": "2017-04-10T16:54:12.000Z",
-      "header": {
-        "cksumValid": true,
-        "needPax": false,
-        "path": "PaxHeader/120-byte-filename-ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-        "mode": 420,
-        "uid": 501,
-        "gid": 20,
-        "size": 1282,
-        "mtime": "2017-04-10T16:54:12.000Z",
-        "cksum": 14425,
-        "linkpath": "",
-        "uname": "isaacs",
-        "gname": "staff",
-        "devmaj": 0,
-        "devmin": 0
-      }
+      "message": "TAR_BAD_ARCHIVE: ExtendedHeader entry larger than maxMetaEntrySize",
+      "code": "TAR_BAD_ARCHIVE"
     }
-  ],
-  [
-    "ignoredEntry",
-    {
-      "type": "File",
-      "meta": false,
-      "ignore": true,
-      "path": "120-byte-filename-ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-      "mode": 420,
-      "uid": 501,
-      "gid": 20,
-      "uname": "isaacs",
-      "gname": "staff",
-      "size": 100,
-      "mtime": "2017-04-10T16:54:12.000Z",
-      "header": {
-        "cksumValid": true,
-        "needPax": false,
-        "path": "120-byte-filename-ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-        "mode": 420,
-        "uid": 501,
-        "gid": 20,
-        "size": 100,
-        "mtime": "2017-04-10T16:54:12.000Z",
-        "cksum": 14495,
-        "linkpath": "",
-        "uname": "isaacs",
-        "gname": "staff",
-        "devmaj": 0,
-        "devmin": 0
-      }
-    }
-  ],
-  [
-    "end"
   ]
 ]

@@ -184,10 +184,7 @@ export class UnpackBase<
   readerOptions(): ReadOptions<E> {
     return ownOptions<ReadOptions<E>>(this.opt, {
       strict: false,
-      onwarn: (code, message, data) =>
-        data instanceof Error ?
-          this.warn(code, data)
-        : this.warn(code, message, data),
+      onwarn: (code, message, data) => this.warn(code, message, data),
     })
   }
 

@@ -411,7 +411,7 @@ describe('a failure goes to the caller, and no file stays open', () => {
     const { cwd, file } = fixture(archive)
     const { open, over } = tracked()
     await assert.rejects(mode.replace({ file, cwd }, ['new.txt'], over), {
-      message: 'parsed number outside of javascript safe integer range',
+      message: 'TAR_BAD_ARCHIVE: invalid size',
     })
     assert.equal(open.size, 0)
     assert.deepEqual(new Uint8Array(nodeFs.readFileSync(file)), archive)

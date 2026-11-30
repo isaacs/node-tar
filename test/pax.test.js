@@ -212,7 +212,9 @@ test('string fields stay string', () => {
 })
 
 test('no negative size', () => {
-  assert.deepEqual(Pax.parse('14 size=-1000\n'), pax({}))
+  assert.throws(() => Pax.parse('14 size=-1000\n'), {
+    message: 'invalid PAX size',
+  })
   assert.deepEqual(
     Pax.parse('13 size=1000\n'),
     pax({
@@ -229,15 +231,31 @@ test('no non-finite or unsafe size', () => {
     '9007199254740993',
     'NaN',
     '1.5',
+    '',
+    '+5',
+    ' 5',
+    '5 ',
+    '5\0',
+    '1_0',
+    '0x10',
   ]) {
     const rec = `size=${v}\n`
     let len = rec.length + 2
     while (String(len).length + 1 + rec.length !== len) {
       len = String(len).length + 1 + rec.length
     }
-    assert.equal(Pax.parse(`${len} ${rec}`).size, undefined, v)
+    assert.throws(
+      () => Pax.parse(`${len} ${rec}`),
+      { message: 'invalid PAX size' },
+      v,
+    )
   }
   assert.equal(Pax.parse('13 size=1000\n').size, 1000)
+})
+
+test('a number that is not a safe integer has no value', () => {
+  assert.equal(Pax.parse('24 uid=9007199254740993\n').uid, undefined)
+  assert.equal(Pax.parse('16 uid=Infinity\n').uid, undefined)
 })
 
 test('encode a pax with no path', () => {

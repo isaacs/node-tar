@@ -579,13 +579,13 @@ describe('a body that no consumer reads is not read from the file', () => {
     const read = await both(data, { maxMetaEntrySize: 2 * M })
     assert.deepEqual(read.paths, ['renamed'])
     assert.equal(sequential(read.reads, data.length), true)
-    // The parser ignores a header that is too large.
-    const ignored = await both(data)
-    assert.deepEqual(ignored.paths, ['f'])
-    assert.deepEqual(ignored.reads, [
-      `read ${FIRST} 0`,
-      `read 2048 ${header.length}`,
-    ])
+    // A header that is too large stops the archive.
+    const stopped = await both(data)
+    assert.deepEqual(stopped.paths, [])
+    assert.equal(
+      stopped.error,
+      'TAR_BAD_ARCHIVE: ExtendedHeader entry larger than maxMetaEntrySize',
+    )
   })
 })
 

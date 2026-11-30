@@ -4,7 +4,7 @@ import { Pax } from './pax.js'
 import type { EntryTypeName } from './types.js'
 import { ownOptions, type ParserOptions } from './options.js'
 import { EntryData } from './read-entry.js'
-import { warn, type WarnData, type WarnOptions } from './warn.js'
+import { tarError, warn, type WarnData, type WarnOptions } from './warn.js'
 
 /** What `Parser.next()` returns. */
 export type ParseEvent<E extends EntryData = EntryData> =
@@ -42,8 +42,19 @@ const metaTypes = new Set<EntryTypeName>([
   'OldExtendedHeader',
   'GlobalExtendedHeader',
   'NextFileHasLongPath',
-  'OldGnuLongPath',
   'NextFileHasLongLinkpath',
+])
+
+// An entry of these types has no body. If its size is not 0, some
+// tar programs skip a body of that size, and others read the next
+// block as a header.
+const noBodyTypes = new Set<EntryTypeName>([
+  'Link',
+  'SymbolicLink',
+  'CharacterDevice',
+  'BlockDevice',
+  'FIFO',
+  'TapeVolumeHeader',
 ])
 
 // The text up to the first NUL.
@@ -62,6 +73,10 @@ const cstring = (buf: Uint8Array) => {
  *
  * With `strict`, `next()` throws at each problem. The parser stays
  * usable: the next call continues after the block with the problem.
+ *
+ * If the parser cannot know the size or the name of an entry,
+ * `next()` throws a `TAR_BAD_ARCHIVE` error, also without `strict`.
+ * The parser reads no more of the archive after that.
  */
 export class Parser<E extends EntryData = EntryData> {
   maxMetaEntrySize: number
@@ -316,14 +331,7 @@ export class Parser<E extends EntryData = EntryData> {
       ex.path ??= longPath
       ex.linkpath ??= longLinkpath
     }
-    let header: Header
-    try {
-      header = new Header(buf, off, ex, this.#gex)
-    } catch (er) {
-      this.#ex = this.#longPath = this.#longLinkpath = undefined
-      this.warn('TAR_ENTRY_INVALID', er as Error)
-      return
-    }
+    const header = new Header(buf, off, ex, this.#gex)
 
     if (header.nullBlock) {
       // A null block is the end of the archive, as it is for bsdtar.
@@ -346,6 +354,16 @@ export class Parser<E extends EntryData = EntryData> {
       this.#refuse(header, 'checksum failure', false)
       return
     }
+    const size = header.size
+    if (size === undefined) this.#abort('invalid size', header)
+    // bsdtar skips a body for a directory if a PAX header gives the
+    // size, and GNU tar does not.
+    if (
+      (size && noBodyTypes.has(type)) ||
+      (type === 'Directory' && ex?.size)
+    ) {
+      this.#abort(`${type} entry with a body`, header)
+    }
     // Other tar programs do not use the name of a meta entry.
     if (!header.path && !meta) {
       this.#refuse(header, 'path is required', true)
@@ -360,7 +378,6 @@ export class Parser<E extends EntryData = EntryData> {
       return
     }
 
-    const size = header.size ?? 0
     this.#header = header
     this.#remain = size
     this.#blockRemain = 512 * Math.ceil(size / 512)
@@ -369,8 +386,18 @@ export class Parser<E extends EntryData = EntryData> {
 
     if (meta) {
       if (size > this.maxMetaEntrySize) {
-        this.#state = IGNORE
-      } else if (size > 0) {
+        this.#abort(`${type} entry larger than maxMetaEntrySize`, header)
+      }
+      // Other tar programs do not agree on which of two PAX headers,
+      // or of two GNU long names, is the one to use.
+      if (
+        type === 'NextFileHasLongPath' ? longPath !== undefined
+        : type === 'NextFileHasLongLinkpath' ? longLinkpath !== undefined
+        : type !== 'GlobalExtendedHeader' && this.#ex
+      ) {
+        this.#abort(`two ${type} entries for one entry`, header)
+      }
+      if (size > 0) {
         this.#meta = new Uint8Array(size)
         this.#metaLen = 0
         this.#state = META
@@ -404,7 +431,7 @@ export class Parser<E extends EntryData = EntryData> {
   // reliable, and then the parser skips the body.
   #refuse(header: Header, message: string, sized: boolean) {
     this.#ex = this.#longPath = this.#longLinkpath = undefined
-    const size = (sized && header.size) || 0
+    const size = sized ? (header.size as number) : 0
     if (size) {
       this.#header = header
       this.#remain = size
@@ -415,23 +442,53 @@ export class Parser<E extends EntryData = EntryData> {
     this.warn('TAR_ENTRY_INVALID', message, { header })
   }
 
+  // Stop the archive with an error. The parser does not know the
+  // size or the name of an entry, so it cannot know which of the
+  // next blocks are headers.
+  #abort(message: string, header: Header): never {
+    this.#ended = true
+    this.#chunk = this.#meta = undefined
+    this.#queue.length = 0
+    this.#blockLen = 0
+    this.#state = HEADER
+    this.#done = 2
+    throw tarError(this.#opt, 'TAR_BAD_ARCHIVE', message, {
+      header,
+      recoverable: false,
+    })
+  }
+
   #applyMeta(meta: Uint8Array) {
-    switch ((this.#header as Header).type) {
-      case 'ExtendedHeader':
-      case 'OldExtendedHeader':
-        this.#ex = Pax.parseBytes(meta, this.#ex, false)
-        break
-      case 'GlobalExtendedHeader':
-        this.#gex = Pax.parseBytes(meta, this.#gex, true)
-        break
-      // The last GNU long name of each kind is the one to use.
-      case 'NextFileHasLongPath':
-      case 'OldGnuLongPath':
-        this.#longPath = cstring(meta)
-        break
-      // NextFileHasLongLinkpath
-      default:
-        this.#longLinkpath = cstring(meta)
+    const header = this.#header as Header
+    const type = header.type
+    if (type === 'NextFileHasLongPath') {
+      this.#longPath = cstring(meta)
+      return
     }
+    if (type === 'NextFileHasLongLinkpath') {
+      this.#longLinkpath = cstring(meta)
+      return
+    }
+    const global = type === 'GlobalExtendedHeader'
+    let pax: Pax
+    try {
+      pax = Pax.parseBytes(meta, global ? this.#gex : undefined, global)
+    } catch (er) {
+      this.#abort((er as Error).message, header)
+    }
+    if (!global) {
+      this.#ex = pax
+      return
+    }
+    // GNU tar uses these fields of a global header for each entry
+    // after it, and bsdtar does not.
+    if (
+      pax.size !== undefined ||
+      pax.path !== undefined ||
+      pax.linkpath !== undefined
+    ) {
+      this.#abort('size or path in a global PAX header', header)
+    }
+    this.#gex = pax
   }
 }

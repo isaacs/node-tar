@@ -1002,15 +1002,13 @@ describe('an @archive operand', () => {
     })
   })
 
-  // A global PAX size does not change the size that the local PAX
-  // header gives. The body of the entry is a header block, and it is
-  // not an entry.
+  // The PAX header gives the size. The body of the entry is a header
+  // block, and it is not an entry.
   each('a filter sees each entry that a repack writes', async way => {
     const cwd = testdir({
       'in.tar': Buffer.from(
         cat(
           pax([['size', '512']]),
-          pax([['size', '0']], true),
           hdr({ path: 'carrier.txt', type: 'File', size: 512 }),
           hdr({ path: 'hidden.txt', type: 'File' }),
           EOA,

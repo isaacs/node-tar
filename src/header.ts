@@ -102,9 +102,9 @@ export class Header implements HeaderData {
     // implementations and enables tar interpretation-conflict /
     // file-smuggling attacks.
     const t = decString(buf, off + 156, 1)
-    const isNormalFS = types.normalFsTypes.has(t as EntryTypeCode)
-    const exForFields = isNormalFS ? ex : undefined
-    const gexForFields = isNormalFS ? gex : undefined
+    const isMeta = /^[xgXLK]$/.test(t)
+    const exForFields = isMeta ? undefined : ex
+    const gexForFields = isMeta ? undefined : gex
 
     this.path = exForFields?.path ?? decString(buf, off, 100)
     this.mode =
@@ -118,7 +118,7 @@ export class Header implements HeaderData {
 
     this.size = notNegative(
       // A global header does not set a size.
-      exForFields?.size ?? decNumber(buf, off + 124, 12),
+      exForFields?.size ?? decSize(buf, off + 124),
     )
     this.mtime =
       exForFields?.mtime ??
@@ -366,8 +366,32 @@ const numToDate = (num?: number) =>
 
 const decNumber = (buf: Uint8Array, off: number, size: number) =>
   Number(buf[off]) & 0x80 ?
-    large.parse(buf.subarray(off, off + size))
+    decLarge(buf.subarray(off, off + size))
   : decSmallNumber(buf, off, size)
+
+// A base-256 field that is not valid has no value.
+const decLarge = (buf: Uint8Array) => {
+  try {
+    return large.parse(buf)
+  } catch {
+    return undefined
+  }
+}
+
+// The size sets where the next header is. Other tar programs read a
+// field that is not only octal digits in different ways, so such a
+// field has no value. A field with no digits is 0.
+const decSize = (buf: Uint8Array, off: number) => {
+  if (Number(buf[off]) & 0x80) return decNumber(buf, off, 12)
+  const s = decString(buf, off, 12)
+  // No byte after the first NUL has a value.
+  return (
+      /^ *[0-7]* *$/.test(s) &&
+        buf.subarray(off + s.length, off + 12).every(b => b === 0)
+    ) ?
+      parseInt(s, 8) || 0
+    : undefined
+}
 
 const nanUndef = (value: number) => (isNaN(value) ? undefined : value)
 

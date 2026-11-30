@@ -146,11 +146,14 @@ const merge = (a: HeaderData, b?: HeaderData) =>
 
 // Each record is "<len> <key>=<value>\n". <len> is the byte length of
 // the whole record. A value can contain a newline, so use the length
-// to find the end of the record. Stop at the first malformed record.
+// to find the end of the record. A NUL where a record starts is the
+// end of the records, as it is for GNU tar and Python. A record that
+// is not valid is an error, because the records after it can set the
+// size or the name of the entry.
 const parseKV = (buf: Uint8Array) => {
   const set: Record<string, string | number | Date> = Object.create(null)
   let pos = 0
-  while (pos < buf.length) {
+  while (pos < buf.length && buf[pos] !== 0) {
     let sp = pos
     while (
       sp < buf.length &&
@@ -159,10 +162,16 @@ const parseKV = (buf: Uint8Array) => {
     ) {
       sp++
     }
-    if (sp === pos || buf[sp] !== 0x20) break
-    const n = Number(decodeUtf8(buf, pos, sp))
-    const end = pos + n
-    if (end <= sp + 1 || end > buf.length || buf[end - 1] !== 0x0a) break
+    const end = pos + Number(decodeUtf8(buf, pos, sp))
+    if (
+      sp === pos ||
+      buf[sp] !== 0x20 ||
+      end <= sp + 1 ||
+      end > buf.length ||
+      buf[end - 1] !== 0x0a
+    ) {
+      throw new Error('invalid PAX record')
+    }
     parseKVLine(set, decodeUtf8(buf, sp + 1, end - 1))
     pos = end
   }
@@ -174,6 +183,7 @@ const parseKVLine = (
   line: string,
 ) => {
   const kv = line.split('=')
+  if (kv.length === 1) throw new Error('invalid PAX record')
   const r = kv.shift()
 
   if (!r) {
@@ -203,6 +213,14 @@ const parseKVLine = (
       if (!isNaN(d.getTime())) set[k] = d
       break
     case 'size':
+      // The size sets where the next header is. Other tar programs
+      // read a value that is not only decimal digits in different
+      // ways, so it is an error.
+      if (!SIMPLE_NUMBER.test(joined) || !Number.isSafeInteger(+joined)) {
+        throw new Error('invalid PAX size')
+      }
+      set[k] = +joined
+      break
     case 'gid':
     case 'uid':
     case 'dev':

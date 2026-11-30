@@ -71,9 +71,8 @@ export class AppendScan {
     this.#parser = new Parser({
       // The parser must not give the bodies.
       filter: () => false,
-      onwarn: (_code, _message, data) => {
-        // An error of the header code goes to the caller.
-        throw data instanceof Error ? data : STOP
+      onwarn: () => {
+        throw STOP
       },
     })
   }

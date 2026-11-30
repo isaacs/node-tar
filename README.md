@@ -1117,7 +1117,8 @@ Options:
 - `filter` A function `(path, entry)`. If it returns false, the entry
   is skipped.
 - `maxMetaEntrySize` The largest PAX header or GNU long name entry to
-  read, in bytes. A larger one is skipped. Default 1 MiB.
+  read, in bytes. A larger one stops the archive with a
+  `TAR_BAD_ARCHIVE` error. Default 1 MiB.
 - `maxDecompressionRatio` Stop with an error when the decompressed
   size is more than this many times the compressed size. Default 1000.
   `Infinity` removes the limit.
@@ -1475,10 +1476,12 @@ await list({
   `create()` reports each path that is not a file, a directory, or a
   symbolic link, such as a socket. `data.path` is the path.
 - `TAR_BAD_ARCHIVE` The archive is damaged: the body of the last entry
-  is cut off, no header is valid, or an entry comes after one block of
-  zeros. An archive with no entries also gets this warning. This is a
-  warning for `list()`, `entries()`, and `Parser`. It is always an
-  error for `extract()`, because the extraction cannot be complete.
+  is cut off, or no header is valid. An archive with no entries also
+  gets this warning. This is a warning for `list()`, `entries()`, and
+  `Parser`. It is always an error for `extract()`, because the
+  extraction cannot be complete. It is an error for each command when
+  the size or the name of an entry is not sure. See
+  [Archives that tar programs read in different ways](#archives-that-tar-programs-read-in-different-ways).
 - `TAR_ABORT` The data cannot be decompressed, or the decompression
   ratio is more than the limit. This is always an error.
 
@@ -1531,6 +1534,7 @@ Some problems are an error also when `strict` is not set:
   (`CwdError`).
 - The archive cannot be read, or cannot be decompressed.
 - `TAR_BAD_ARCHIVE` in `extract()`.
+- `TAR_BAD_ARCHIVE` for an entry whose size or name is not sure.
 - `onEntry` or `filter` throws.
 - In `create()`, a path cannot be read, for a cause other than that
   it does not exist.
@@ -1611,19 +1615,49 @@ Order and resources:
 - The decompression ratio is limited. See
   [`maxDecompressionRatio`](#maxdecompressionratio).
 - A PAX header or a GNU long name entry of more than
-  `maxMetaEntrySize` bytes (default 1 MiB) is skipped.
+  `maxMetaEntrySize` bytes (default 1 MiB) stops the archive with an
+  error.
 - The first null block is the end of the archive, as it is for
   bsdtar. Data after it is dropped, with no warning. An entry after
   a single null block is not read.
 - The option objects are copied to an object with no prototype. A
   changed `Object.prototype` cannot set an option.
 
-The parser reads PAX headers and long names in the same way as other
-tar programs. Thus an archive cannot show different entries to this
-package than to GNU tar or bsdtar. One difference remains: other
-programs stop at one block of zeros. `list()` and `entries()` read the
-entries after it, with a `TAR_BAD_ARCHIVE` warning. `extract()` stops
-there with an error, and extracts no entry after that block.
+### Archives that tar programs read in different ways
+
+Tar programs do not read each unusual header in the same way. If two
+programs get a different size or name for an entry, one archive shows
+different entries to each of them. A person can use this to hide
+entries from a review that uses a different program.
+
+This package does not guess. Each command stops with a
+`TAR_BAD_ARCHIVE` error, also when `strict` is not set, at one of
+these:
+
+- A PAX header or a GNU long name entry that is larger than
+  `maxMetaEntrySize`.
+- A PAX record that is not valid, or a PAX `size` that is not only
+  decimal digits.
+- Two PAX headers for one entry, or two GNU long names of the same
+  kind for one entry.
+- A `size`, `path`, or `linkpath` in a global PAX header.
+- A size field of a header that is not octal digits or a valid
+  base-256 number. A field with no digits is 0.
+- A size that is not 0 for a link, a device, a FIFO, or a volume
+  header, or a PAX size that is not 0 for a directory.
+
+The entries before that point are read or extracted. No entry after
+it is.
+
+The tests in `test/differential.test.ts` make archives with these and
+other unusual headers. They compare the entries that this package
+reads with the entries that bsdtar, GNU tar, and Python `tarfile`
+read. The rule: if one of those programs reads an archive with no
+error and no warning, it shows each entry that this package shows.
+
+Three differences are known. Python keeps the text after a NUL in a
+PAX `path`. After a GNU long name entry with no body, Python gives an
+entry with no name. bsdtar does not list a volume header.
 
 ### What you must do
 
@@ -1707,6 +1741,8 @@ In `create()`:
 
 If this package does not do what this section says, report it with the
 GitHub Security Advisories system of the repository.
+[SECURITY.md](./SECURITY.md) says when a difference from a different
+tar program is a vulnerability.
 
 ## Benchmarks
 

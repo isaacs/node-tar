@@ -180,6 +180,27 @@ A new API. See "Migration from version 7" in the README.
   a header that is still refused, the body is skipped, and the next
   entry does not get the pending PAX fields and long names.
   (GHSA-qm2x-gh7j-rqqf)
+- The parser stops with a `TAR_BAD_ARCHIVE` error, also when `strict`
+  is not set, when other tar programs can get a different size or
+  name for an entry: a PAX header or a GNU long name entry that is
+  larger than `maxMetaEntrySize` (it was skipped), a PAX record that
+  is not valid, a PAX `size` that is not only decimal digits, two PAX
+  headers or two GNU long names of the same kind for one entry, a
+  `size`, `path`, or `linkpath` in a global PAX header, a size field
+  that is not octal digits or a valid base-256 number, a size that is
+  not 0 for a link, a device, a FIFO, or a volume header, and a PAX
+  size that is not 0 for a directory. (GHSA-5mp5-f8vr-fwgg)
+- A number field of a header that is not valid base-256 has no
+  value. The header was refused, and its body was read as headers.
+- A size field with no digits is 0, and `header.size` is 0.
+- PAX fields apply to an entry of each type that is not a PAX or GNU
+  meta entry. They did not apply to an entry of a type that is not
+  an object of a file system.
+- An entry of type `N` (`OldGnuLongPath`) is not a long name for the
+  next entry, as in GNU tar and bsdtar.
+- `Pax.parse()` and `Pax.parseBytes()` throw at a record that is not
+  valid and at a `size` that is not valid. A NUL where a record
+  starts is the end of the records.
 
 ### Bug fixes
 
@@ -188,8 +209,6 @@ A new API. See "Migration from version 7" in the README.
   and many characters used about 17 MB for each entry. The Unicode
   cache no longer keeps a path of more than 256 characters.
   (GHSA-7c32-79xj-j3jp)
-- A `size` in a global PAX header is ignored, as in bsdtar. It set
-  the size of each later file entry.
 - `extract()` checks the parent directories of an entry again after
   it makes the entry. If another process replaced one of them with a
   symbolic link, the entry is a `TAR_ENTRY_ERROR` warning, and no
@@ -204,8 +223,6 @@ A new API. See "Migration from version 7" in the README.
   a hard link to itself when its path is added two times.
 - `extract()` keeps an existing directory for a `GNUDumpDir` entry,
   as it does for a `Directory` entry.
-- With two GNU long name headers before one entry, the readers use
-  the last one, as GNU tar does.
 
 ## 7.5
 
