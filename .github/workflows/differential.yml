@@ -1,0 +1,58 @@
+name: Differential
+
+# Compare the entries that this package reads with the entries that
+# bsdtar, GNU tar, and Python read. A push and a pull request use a
+# fixed set of archives. The weekly run makes more archives, from a
+# new seed.
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'test/differential.test.ts'
+      - 'test/helpers.ts'
+      - '.github/workflows/differential.yml'
+      - 'package.json'
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  differential:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Use Nodejs
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      # GNU tar and Python are on the runner.
+      - name: Install bsdtar
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Show the versions of the tools
+        run: |
+          tar --version | head -1
+          bsdtar --version
+          python3 --version
+
+      # The log of a failed run has the seed. Run it again with
+      # TAR_DIFF_SEED and TAR_DIFF_COUNT set to the same values.
+      - name: Compare with the other tar programs
+        run: |
+          echo "TAR_DIFF_SEED=$TAR_DIFF_SEED TAR_DIFF_COUNT=$TAR_DIFF_COUNT"
+          npx ubq test/differential.test.ts
+        env:
+          TAR_DIFF_TOOLS: bsdtar,gnutar,python
+          TAR_DIFF_SEED: ${{ github.event_name == 'schedule' && github.run_id || '1' }}
+          TAR_DIFF_COUNT: ${{ github.event_name == 'schedule' && '2000' || '150' }}
