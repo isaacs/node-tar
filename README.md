@@ -1651,6 +1651,9 @@ these:
   base-256 number. A field with no digits is 0.
 - A size that is not 0 for a link, a device, a FIFO, or a volume
   header, or a PAX size that is not 0 for a directory.
+- A size that is not 0 for an entry with a name that ends with a
+  slash, if the type is not a directory or a GNU dump directory.
+  This package reads a file with such a name as a directory.
 
 The entries before that point are read or extracted. No entry after
 it is.
@@ -1661,10 +1664,11 @@ reads with the entries that bsdtar, GNU tar, and Python `tarfile`
 read. The rule: if one of those programs reads an archive with no
 error and no warning, it shows each entry that this package shows.
 
-Four differences are known. Python keeps the text after a NUL in a
+Five differences are known. Python keeps the text after a NUL in a
 PAX `path`. After a GNU long name entry with no body, Python gives an
 entry with no name. Python uses the prefix of a header with the GNU
-magic, or with a magic that is not `ustar`. bsdtar does not list a
+magic, or with a magic that is not `ustar`. Python does not use the
+prefix of a GNU sparse entry (type `S`). bsdtar does not list a
 volume header.
 
 ### What you must do

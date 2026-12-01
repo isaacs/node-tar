@@ -137,10 +137,6 @@ export class Header implements HeaderData {
     if (types.isCode(t)) {
       this.#type = t || '0'
     }
-    if (this.#type === '0' && this.path.slice(-1) === '/') {
-      this.#type = '5'
-    }
-
     // tar implementations sometimes incorrectly put the stat(dir).size
     // as the size in the tarball, even though Directory entries are
     // not able to have any body at all.  In the very rare chance that
@@ -148,6 +144,12 @@ export class Header implements HeaderData {
     // it anyway, and it'll just be a warning about an invalid header.
     if (this.#type === '5') {
       this.size = 0
+    }
+    // GNU tar and Python read the body of a file with a name that
+    // ends with a slash. bsdtar does not. The size stays, so that the
+    // parser can stop at a size that is not 0.
+    if (this.#type === '0' && this.path.slice(-1) === '/') {
+      this.#type = '5'
     }
 
     this.linkpath = decString(buf, off + 157, 100)

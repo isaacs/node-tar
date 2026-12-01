@@ -920,6 +920,35 @@ describe('bad archives', () => {
     return resum(b)
   }
 
+  test('a directory with a size has no body', () => {
+    const { entries, warnings } = parse([
+      cat(
+        hdr({ path: 'd/', type: 'Directory', size: 512 }),
+        hdr({ path: 'e/', type: 'File' }),
+        file('f'),
+        EOA,
+      ),
+    ])
+    assert.match(entries, [
+      { path: 'd/', type: 'Directory', size: 0 },
+      { path: 'e/', type: 'Directory', size: 0 },
+      { path: 'f' },
+    ])
+    assert.deepEqual(warnings, [])
+  })
+
+  test('a GNU dump directory has a body', () => {
+    const { paths, warnings } = parse([
+      cat(
+        ent({ path: 'd/', type: 'GNUDumpDir' }, file('hidden')),
+        file('f'),
+        EOA,
+      ),
+    ])
+    assert.deepEqual(paths, ['d/', 'f'])
+    assert.deepEqual(warnings, [])
+  })
+
   describe('the prefix of a header', () => {
     const read = (m: string, prefix?: string) =>
       parse([cat(magic(m, prefix), EOA)])
@@ -1115,6 +1144,34 @@ describe('bad archives', () => {
           hdr({ path: 'd/', type: 'Directory' }),
         ),
         'Directory entry with a body',
+      ],
+      [
+        'a file with a size and a name that ends with a slash',
+        hdr({ path: 'd/', type: 'File', size: 512 }),
+        'entry with a body and a directory name',
+      ],
+      [
+        'an old file with a size and a name that ends with a slash',
+        hdr({ path: 'd/', type: 'OldFile', size: 512 }),
+        'entry with a body and a directory name',
+      ],
+      [
+        'a contiguous file with a size and a name that ends with a slash',
+        hdr({ path: 'd/', type: 'ContiguousFile', size: 512 }),
+        'entry with a body and a directory name',
+      ],
+      [
+        'a file with a size and a PAX path that ends with a slash',
+        cat(
+          pax([['path', 'd/']]),
+          hdr({ path: 'd', type: 'File', size: 512 }),
+        ),
+        'entry with a body and a directory name',
+      ],
+      [
+        'a file with a size and a GNU long path that ends with a slash',
+        cat(longPath('d/'), hdr({ path: 'd', type: 'File', size: 512 })),
+        'entry with a body and a directory name',
       ],
     ]
     for (const [name, data, message] of cases) {

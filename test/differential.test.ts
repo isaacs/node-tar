@@ -215,6 +215,14 @@ const metas: Variant[] = [
     meta: cat(longName('to', 'K'), paxEntry(rec('path', 'renamed'))),
   },
   {
+    label: 'a PAX path that ends with a slash',
+    meta: paxEntry(rec('path', 'renamed/')),
+  },
+  {
+    label: 'a GNU long name that ends with a slash',
+    meta: longName('long/'),
+  },
+  {
     label: 'two PAX headers, the size in the first',
     meta: cat(paxEntry(SIZE), paxEntry(rec('path', 'renamed'))),
     zero: true,
@@ -297,14 +305,21 @@ const types: Variant[] = [
   'g',
   'L',
   'K',
-].map(type => ({
-  label: `type ${JSON.stringify(type)}`,
-  h: {
-    type,
-    name: type === '5' ? 'carrier/' : 'carrier',
-    link: type === '1' || type === '2' ? 'first' : '',
-  },
-}))
+]
+  .map(type => ({
+    label: `type ${JSON.stringify(type)}`,
+    h: {
+      type,
+      name: type === '5' ? 'carrier/' : 'carrier',
+      link: type === '1' || type === '2' ? 'first' : '',
+    },
+  }))
+  .concat(
+    ['0', '\0', '7', 'S', 'D', 'Z'].map(type => ({
+      label: `type ${JSON.stringify(type)}, name with a slash`,
+      h: { type, name: 'carrier/', link: '' },
+    })),
+  )
 
 const numbers: Variant[] = (['mode', 'uid', 'mtime'] as const).flatMap(
   field => {
@@ -538,9 +553,9 @@ const known: Record<string, RegExp | undefined> = {
   // Python keeps the text after a NUL in a PAX path. After a GNU long
   // name entry with no body, it gives an entry with no name. It uses
   // the prefix after the GNU magic and after a magic that is not
-  // `ustar`.
+  // `ustar`. It does not use the prefix of a GNU sparse entry.
   python:
-    /a path with a NUL|size field: (0|all NUL|all spaces) \+ type "L"|magic: (GNU|none|capitals), with a prefix/,
+    /a path with a NUL|size field: (0|all NUL|all spaces) \+ type "L"|magic: (GNU|none|capitals), with a prefix|type "S".* with a prefix/,
 }
 
 describe('the same entries as other tar programs', () => {

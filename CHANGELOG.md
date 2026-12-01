@@ -191,9 +191,11 @@ A new API. See "Migration from version 7" in the README.
   starts with `ustar` and is not `ustar` and a NUL or the GNU magic,
   a size field
   that is not octal digits or a valid base-256 number, a size that is
-  not 0 for a link, a device, a FIFO, or a volume header, and a PAX
-  size that is not 0 for a directory. (GHSA-5mp5-f8vr-fwgg,
-  GHSA-844h-fxvq-x544)
+  not 0 for a link, a device, a FIFO, or a volume header, a PAX
+  size that is not 0 for a directory, and a size that is not 0 for
+  an entry with a name that ends with a slash that is not a directory
+  or a GNU dump directory. (GHSA-5mp5-f8vr-fwgg,
+  GHSA-844h-fxvq-x544, GHSA-p4w4-63wp-74wq)
 - A number field of a header that is not valid base-256 has no
   value. The header was refused, and its body was read as headers.
 - A size field with no digits is 0, and `header.size` is 0.

@@ -377,6 +377,17 @@ export class Parser<E extends EntryData = EntryData> {
     ) {
       this.#abort(`${type} entry with a body`, header)
     }
+    // bsdtar reads an entry with a name that ends with a slash as a
+    // directory with no body. GNU tar and Python read the body. All
+    // of them read the body of a GNU dump directory.
+    if (
+      size &&
+      !meta &&
+      type !== 'GNUDumpDir' &&
+      header.path?.endsWith('/')
+    ) {
+      this.#abort('entry with a body and a directory name', header)
+    }
     // Other tar programs do not use the name of a meta entry.
     if (!header.path && !meta) {
       this.#refuse(header, 'path is required', true)
