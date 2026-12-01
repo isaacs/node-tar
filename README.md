@@ -1645,6 +1645,8 @@ these:
   `linkpath` after a GNU long link name. A PAX header after a GNU
   long name is read if it does not give the same field.
 - A `size`, `path`, or `linkpath` in a global PAX header.
+- A prefix in a header with a magic that starts with `ustar`, and
+  that is not `ustar` and a NUL, and not the GNU magic.
 - A size field of a header that is not octal digits or a valid
   base-256 number. A field with no digits is 0.
 - A size that is not 0 for a link, a device, a FIFO, or a volume
@@ -1659,9 +1661,11 @@ reads with the entries that bsdtar, GNU tar, and Python `tarfile`
 read. The rule: if one of those programs reads an archive with no
 error and no warning, it shows each entry that this package shows.
 
-Three differences are known. Python keeps the text after a NUL in a
+Four differences are known. Python keeps the text after a NUL in a
 PAX `path`. After a GNU long name entry with no body, Python gives an
-entry with no name. bsdtar does not list a volume header.
+entry with no name. Python uses the prefix of a header with the GNU
+magic, or with a magic that is not `ustar`. bsdtar does not list a
+volume header.
 
 ### What you must do
 

@@ -151,7 +151,8 @@ export class Header implements HeaderData {
     }
 
     this.linkpath = decString(buf, off + 157, 100)
-    if (decodeUtf8(buf, off + 257, off + 265) === 'ustar\u000000') {
+    // Other tar programs do not check the version after the magic.
+    if (decodeUtf8(buf, off + 257, off + 263) === 'ustar\0') {
       this.uname =
         exForFields?.uname ??
         gexForFields?.uname ??

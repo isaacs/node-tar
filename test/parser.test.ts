@@ -910,6 +910,40 @@ describe('bad archives', () => {
     }
   })
 
+  // A header with these bytes for the magic and the version, and a
+  // prefix.
+  const magic = (m: string, prefix = 'pre') => {
+    const b = hdr({ path: 'c', type: 'File' })
+    b.fill(0, 257, 265)
+    b.set(Buffer.from(m), 257)
+    b.set(Buffer.from(prefix), 345)
+    return resum(b)
+  }
+
+  describe('the prefix of a header', () => {
+    const read = (m: string, prefix?: string) =>
+      parse([cat(magic(m, prefix), EOA)])
+    for (const version of ['00', '\0\0', '01', ' 0', '0 ', 'zz']) {
+      test(`ustar version ${JSON.stringify(version)}: used`, () => {
+        const { paths, warnings } = read('ustar\0' + version)
+        assert.deepEqual(paths, ['pre/c'])
+        assert.deepEqual(warnings, [])
+      })
+    }
+    for (const m of ['ustar  \0', '', 'USTAR\x0000']) {
+      test(`magic ${JSON.stringify(m)}: not used`, () => {
+        const { paths, warnings } = read(m)
+        assert.deepEqual(paths, ['c'])
+        assert.deepEqual(warnings, [])
+      })
+    }
+    test('an unknown ustar magic with no prefix is read', () => {
+      const { paths, warnings } = read('ustar 00', '')
+      assert.deepEqual(paths, ['c'])
+      assert.deepEqual(warnings, [])
+    })
+  })
+
   describe('the parser cannot know the size or the name of an entry', () => {
     // A header with these bytes in the size field.
     const sized = (size: string | number[], h: HeaderData = {}) => {
@@ -920,6 +954,16 @@ describe('bad archives', () => {
     }
     const big = 'n'.repeat(300)
     const cases: [name: string, data: Uint8Array, message: string][] = [
+      [
+        'a prefix after ustar and a space',
+        magic('ustar 00'),
+        'prefix with an unknown ustar magic',
+      ],
+      [
+        'a prefix after a GNU magic with no NUL',
+        magic('ustar  x'),
+        'prefix with an unknown ustar magic',
+      ],
       [
         'a PAX header that is too large',
         pax([['path', big]]),

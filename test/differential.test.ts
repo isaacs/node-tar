@@ -51,6 +51,7 @@ type Raw = {
   uid?: Field
   mtime?: Field
   magic?: string
+  prefix?: string
   cksum?: (sum: number) => string
 }
 
@@ -68,6 +69,7 @@ const header = (h: Raw) => {
   put(156, h.type ?? '0')
   put(157, h.link ?? '')
   put(257, h.magic ?? 'ustar\x0000')
+  put(345, h.prefix ?? '')
   b.fill(0x20, 148, 156)
   let sum = 0
   for (const c of b) sum += c
@@ -326,11 +328,19 @@ const numbers: Variant[] = (['mode', 'uid', 'mtime'] as const).flatMap(
 )
 
 const magics: Variant[] = [
+  ['ustar', 'ustar\x0000'],
   ['GNU', 'ustar  \0'],
   ['none', ''],
   ['no version', 'ustar\0'],
+  ['version 01', 'ustar\x0001'],
+  ['version of spaces', 'ustar\0  '],
+  ['a space after ustar', 'ustar 00'],
+  ['GNU with no NUL', 'ustar  x'],
   ['capitals', 'USTAR\x0000'],
-].map(([label, magic]) => ({ label: `magic: ${label}`, h: { magic } }))
+].flatMap(([label, magic]) => [
+  { label: `magic: ${label}`, h: { magic } },
+  { label: `magic: ${label}, with a prefix`, h: { magic, prefix: 'pre' } },
+])
 
 const cksums: Variant[] = (
   [
@@ -526,9 +536,11 @@ const known: Record<string, RegExp | undefined> = {
   // bsdtar does not list a volume header.
   bsdtar: /type "V"/,
   // Python keeps the text after a NUL in a PAX path. After a GNU long
-  // name entry with no body, it gives an entry with no name.
+  // name entry with no body, it gives an entry with no name. It uses
+  // the prefix after the GNU magic and after a magic that is not
+  // `ustar`.
   python:
-    /a path with a NUL|size field: (0|all NUL|all spaces) \+ type "L"/,
+    /a path with a NUL|size field: (0|all NUL|all spaces) \+ type "L"|magic: (GNU|none|capitals), with a prefix/,
 }
 
 describe('the same entries as other tar programs', () => {

@@ -355,6 +355,18 @@ export class Parser<E extends EntryData = EntryData> {
       this.#refuse(header, 'checksum failure', false)
       return
     }
+    // bsdtar uses the prefix after each magic that starts with
+    // `ustar`, but not after the GNU magic. GNU tar uses it only
+    // after `ustar\0`.
+    const magic = decodeUtf8(buf, off + 257, off + 265)
+    if (
+      buf[off + 345] &&
+      magic.startsWith('ustar') &&
+      magic[5] !== '\0' &&
+      magic !== 'ustar  \0'
+    ) {
+      this.#abort('prefix with an unknown ustar magic', header)
+    }
     const size = header.size
     if (size === undefined) this.#abort('invalid size', header)
     // bsdtar skips a body for a directory if a PAX header gives the

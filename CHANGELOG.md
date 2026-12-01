@@ -187,7 +187,9 @@ A new API. See "Migration from version 7" in the README.
   headers or two GNU long names of the same kind for one entry, a
   GNU long name entry after a PAX header, a PAX `path` or `linkpath`
   after a GNU long name of the same kind, a `size`, `path`, or
-  `linkpath` in a global PAX header, a size field
+  `linkpath` in a global PAX header, a prefix after a magic that
+  starts with `ustar` and is not `ustar` and a NUL or the GNU magic,
+  a size field
   that is not octal digits or a valid base-256 number, a size that is
   not 0 for a link, a device, a FIFO, or a volume header, and a PAX
   size that is not 0 for a directory. (GHSA-5mp5-f8vr-fwgg,
@@ -206,6 +208,10 @@ A new API. See "Migration from version 7" in the README.
 
 ### Bug fixes
 
+- The parser uses the prefix, `uname`, `gname`, `devmaj`, and
+  `devmin` of a header with the magic `ustar` and a NUL, for each
+  version. It used them only for the version `00`, and other tar
+  programs do not check the version. (GHSA-8282-h5g3-523j)
 - An async extraction keeps one object for each part of a path, in
   place of one string for each parent path. A path with many parts
   and many characters used about 17 MB for each entry. The Unicode
