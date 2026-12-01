@@ -201,6 +201,18 @@ const metas: Variant[] = [
     zero: true,
   },
   {
+    label: 'a GNU long name, then a PAX path',
+    meta: cat(longName('long'), paxEntry(rec('path', 'renamed'))),
+  },
+  {
+    label: 'a GNU long name, then a PAX linkpath',
+    meta: cat(longName('long'), paxEntry(rec('linkpath', 'to'))),
+  },
+  {
+    label: 'a GNU long link name, then a PAX path',
+    meta: cat(longName('to', 'K'), paxEntry(rec('path', 'renamed'))),
+  },
+  {
     label: 'two PAX headers, the size in the first',
     meta: cat(paxEntry(SIZE), paxEntry(rec('path', 'renamed'))),
     zero: true,

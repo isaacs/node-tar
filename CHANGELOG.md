@@ -140,8 +140,7 @@ A new API. See "Migration from version 7" in the README.
 - Read archives in the same way as other tar programs: PAX records
   are read by their length, PAX fields are applied one time and only
   to the entry that they describe, PAX numbers must be decimal safe
-  integers, a PAX path wins over a GNU long name, and a NUL ends a
-  name. (GHSA-jc4p-66g7-qw5h, GHSA-p96f-8xj2-g85p,
+  integers, and a NUL ends a name. (GHSA-jc4p-66g7-qw5h, GHSA-p96f-8xj2-g85p,
   GHSA-gfqm-vh67-375f, GHSA-5x5g-4v8m-wwwm, GHSA-xgqw-r6hj-48hf,
   GHSA-qv2w-fc3h-pm27, GHSA-ffhw-4r4q-5cwv, GHSA-rgjp-p5j7-w36x,
   GHSA-mpg7-vg3p-wc3m, GHSA-xv7h-rgq8-7m7v, GHSA-wpwg-r92p-fjjh,
@@ -186,10 +185,13 @@ A new API. See "Migration from version 7" in the README.
   larger than `maxMetaEntrySize` (it was skipped), a PAX record that
   is not valid, a PAX `size` that is not only decimal digits, two PAX
   headers or two GNU long names of the same kind for one entry, a
-  GNU long name entry after a PAX header, a `size`, `path`, or `linkpath` in a global PAX header, a size field
+  GNU long name entry after a PAX header, a PAX `path` or `linkpath`
+  after a GNU long name of the same kind, a `size`, `path`, or
+  `linkpath` in a global PAX header, a size field
   that is not octal digits or a valid base-256 number, a size that is
   not 0 for a link, a device, a FIFO, or a volume header, and a PAX
-  size that is not 0 for a directory. (GHSA-5mp5-f8vr-fwgg)
+  size that is not 0 for a directory. (GHSA-5mp5-f8vr-fwgg,
+  GHSA-844h-fxvq-x544)
 - A number field of a header that is not valid base-256 has no
   value. The header was refused, and its body was read as headers.
 - A size field with no digits is 0, and `header.size` is 0.

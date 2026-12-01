@@ -1640,8 +1640,10 @@ these:
   decimal digits.
 - Two PAX headers for one entry, or two GNU long names of the same
   kind for one entry.
-- A GNU long name entry after the PAX header of the same entry. A
-  PAX header after a GNU long name is read.
+- A GNU long name entry after the PAX header of the same entry.
+- A PAX `path` after a GNU long name of the same entry, or a PAX
+  `linkpath` after a GNU long link name. A PAX header after a GNU
+  long name is read if it does not give the same field.
 - A `size`, `path`, or `linkpath` in a global PAX header.
 - A size field of a header that is not octal digits or a valid
   base-256 number. A field with no digits is 0.

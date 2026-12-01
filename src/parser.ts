@@ -321,8 +321,9 @@ export class Parser<E extends EntryData = EntryData> {
   #consumeHeader(buf: Uint8Array, off: number): ParseEvent<E> | undefined {
     this.offset += 512
     if (this.#sawValid === undefined) this.#sawValid = false
-    // A PAX name wins over a GNU long name. The header does not use
-    // these values if it is a PAX or GNU header itself.
+    // A PAX header and a GNU long name do not give the same field.
+    // The header does not use these values if it is a PAX or GNU
+    // header itself.
     let ex = this.#ex
     const longPath = this.#longPath
     const longLinkpath = this.#longLinkpath
@@ -482,6 +483,14 @@ export class Parser<E extends EntryData = EntryData> {
       this.#abort((er as Error).message, header)
     }
     if (!global) {
+      // GNU tar uses the PAX name. bsdtar and Python use the GNU long
+      // name.
+      if (
+        (pax.path !== undefined && this.#longPath !== undefined) ||
+        (pax.linkpath !== undefined && this.#longLinkpath !== undefined)
+      ) {
+        this.#abort('PAX name after a GNU long name', header)
+      }
       this.#ex = pax
       return
     }

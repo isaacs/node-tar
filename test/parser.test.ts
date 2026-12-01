@@ -322,7 +322,7 @@ describe('position', () => {
   })
 
   test('a meta entry with no file entry after it does not count', () => {
-    const data = cat(file('a'), longPath('c'), pax([['path', 'b']]))
+    const data = cat(file('a'), longPath('c'), pax([['uid', '7']]))
     const { parser, paths } = parse([data])
     assert.deepEqual(paths, ['a'])
     assert.equal(parser.position, 512)
@@ -990,7 +990,7 @@ describe('bad archives', () => {
       ],
       [
         'two GNU long linkpaths, with a PAX header between them',
-        cat(longLink('one'), pax([['linkpath', 'pax']]), longLink('two')),
+        cat(longLink('one'), pax([['path', 'pax']]), longLink('two')),
         'two NextFileHasLongLinkpath entries for one entry',
       ],
       [
@@ -1002,6 +1002,21 @@ describe('bad archives', () => {
         'a GNU long linkpath after a PAX header',
         cat(pax([['linkpath', 'pax']]), longLink('gnu')),
         'NextFileHasLongLinkpath entry after a PAX header',
+      ],
+      [
+        'a PAX path after a GNU long path',
+        cat(longPath('gnu'), pax([['path', 'pax']])),
+        'PAX name after a GNU long name',
+      ],
+      [
+        'a PAX linkpath after a GNU long linkpath',
+        cat(longLink('gnu'), pax([['linkpath', 'pax']])),
+        'PAX name after a GNU long name',
+      ],
+      [
+        'a PAX path with no value after a GNU long path',
+        cat(longPath('gnu'), pax([['path', '']])),
+        'PAX name after a GNU long name',
       ],
       [
         'a global PAX size',
@@ -1338,13 +1353,14 @@ describe('PAX records are framed by their length', () => {
   test('a character that is in two chunks', () => {
     const data = cat(
       longPath('λ'),
-      pax([['path', 'Ω/é/日本']]),
       file('f'),
+      pax([['path', 'Ω/é/日本']]),
+      file('g'),
       EOA,
     )
     for (const size of [1, 3, 7, 512]) {
       const { paths } = parse(chunked(data, size))
-      assert.deepEqual(paths, ['Ω/é/日本'], `size ${size}`)
+      assert.deepEqual(paths, ['λ', 'Ω/é/日本'], `size ${size}`)
     }
     const gnu = cat(longPath('日本/λ'), file('f'), EOA)
     assert.deepEqual(parse(chunked(gnu, 1)).paths, ['日本/λ'])
@@ -1453,23 +1469,25 @@ describe('PAX numbers are decimal digits only', () => {
   })
 })
 
-describe('a PAX name wins over a GNU long name', () => {
+describe('a PAX header and a GNU long name for one entry', () => {
   const link = ent({ path: 'l', type: 'SymbolicLink', linkpath: 'hdr' })
-  test('GNU long path, then PAX path', () => {
-    assert.deepEqual(
-      parse([longPath('gnu'), pax([['path', 'pax']]), file('f'), EOA])
-        .paths,
-      ['pax'],
-    )
-  })
-  test('GNU long linkpath, then PAX linkpath', () => {
+  test('GNU long path, then PAX linkpath', () => {
     const { entries } = parse([
-      longLink('gnu'),
+      longPath('gnu'),
       pax([['linkpath', 'pax']]),
       link,
       EOA,
     ])
-    assert.match(entries, [{ path: 'l', linkpath: 'pax' }])
+    assert.match(entries, [{ path: 'gnu', linkpath: 'pax' }])
+  })
+  test('GNU long linkpath, then PAX path', () => {
+    const { entries } = parse([
+      longLink('gnu'),
+      pax([['path', 'pax']]),
+      link,
+      EOA,
+    ])
+    assert.match(entries, [{ path: 'pax', linkpath: 'gnu' }])
   })
   test('GNU long path with a PAX header that has no path', () => {
     const { entries } = parse([
