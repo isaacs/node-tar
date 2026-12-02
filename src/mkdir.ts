@@ -98,18 +98,39 @@ export const mkdir = async (
       try {
         await fs.mkdir(part, { mode })
       } catch (er) {
-        const st = await fs.lstat(part)
-        if (st.isDirectory()) continue
+        // Sibling entries share the parent, so with `unlink` another
+        // entry may remove or replace this object at the same time.
+        const st = await fs.lstat(part).catch((e: ErrorWithCode) => {
+          if (opt.unlink && e?.code === 'ENOENT') return undefined
+          throw e
+        })
+        if (st?.isDirectory()) continue
         if (!opt.unlink) {
-          throw st.isSymbolicLink() ?
+          throw st?.isSymbolicLink() ?
               new SymlinkError(
                 part,
                 part + '/' + parts.slice(i + 1).join('/'),
               )
             : er
         }
-        await fs.unlink(part)
-        await fs.mkdir(part, { mode })
+        let fail: unknown
+        if (st) {
+          await fs.unlink(part).catch((e: ErrorWithCode) => {
+            if (e?.code !== 'ENOENT') fail = e
+          })
+        }
+        const ok = await fs.mkdir(part, { mode }).then(
+          () => true,
+          (e: unknown) => {
+            fail ??= e
+            return false
+          },
+        )
+        if (!ok) {
+          const now = await fs.lstat(part).catch(() => undefined)
+          if (now?.isDirectory()) continue
+          throw fail
+        }
       }
       made.push(part)
     }
