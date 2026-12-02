@@ -24,6 +24,13 @@ jobs:
         shell: bash
 
     steps:
+      # The fixtures have symbolic links and long paths.
+      - name: Configure Git
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global core.longpaths true
+
       - name: Checkout Repository
         uses: actions/checkout@v7
 
