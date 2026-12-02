@@ -1,0 +1,42 @@
+name: Benchmark bigint stats
+
+# Measure the cost of the `bigint` option on the stat calls of
+# `create()`, on each system. This workflow is only for the
+# `bigint-stats` branch.
+on:
+  push:
+    branches: ["bigint-stats"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+      fail-fast: false
+
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Use Nodejs
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build
+        run: npm run prepare
+
+      - name: Run the benchmark
+        run: node scripts/benchmark/bigint-stats.js --rounds=25
