@@ -2521,7 +2521,10 @@ describe('dev and ino numbers that are not exact', () => {
     async mode => {
       const cwd = testdir({ a: 'aaa', plain: 'p' })
       nodeFs.linkSync(`${cwd}/a`, `${cwd}/b`)
-      const { exact, over } = chosen({ a: 101n, b: 101n }, { nlink: 2 })
+      const { exact, over } = chosen(
+        { a: 101n, b: 101n, plain: 102n },
+        { nlink: 2 },
+      )
       const t = tracked(over)
       const data = await mode.run({ cwd }, ['a', 'b', 'plain'], t.over)
       assert.deepEqual(brief(data), [
@@ -2854,8 +2857,11 @@ describe('reading on demand', () => {
         ]),
       ),
     })
+  // The number of files with an `lstat` call. On NTFS, a file can get
+  // a second call after its `open`.
   const lstats = (calls: string[]) =>
-    calls.filter(c => c.startsWith('lstat ') && /f\d\d$/.test(c)).length
+    new Set(calls.filter(c => c.startsWith('lstat ') && /f\d\d$/.test(c)))
+      .size
   const wait = () => new Promise(res => setTimeout(res, 50))
 
   test('async: files are read only when the consumer asks', async () => {
