@@ -2500,7 +2500,9 @@ describe('the bigint option', () => {
       const cwd = tree()
       const plain = recorded()
       const one = await mode.run({ cwd, follow, mtime }, ['d'], plain.over)
-      assert.deepEqual(new Set(plain.seen), new Set([undefined]))
+      // On NTFS, the pack without the option adds calls with the
+      // option, for the exact values.
+      const base = plain.seen.filter(option => option === undefined)
 
       const big = recorded()
       const two = await mode.run(
@@ -2510,7 +2512,7 @@ describe('the bigint option', () => {
       )
       assert.deepEqual(new Set(big.seen), new Set([{ bigint: true }]))
       // The exact values need no added call.
-      assert.equal(big.seen.length, plain.seen.length)
+      assert.equal(big.seen.length, base.length)
       assert.deepEqual(fields(two), fields(one))
       assert.deepEqual(
         fields(two).map(f => [f[0], f[1], f[2]]),
