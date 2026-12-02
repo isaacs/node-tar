@@ -20,6 +20,8 @@
 - With the `unlink` option, extract each entry of a directory that
   replaces a file or a link. Before, two entries could replace the
   path at the same time, and one of them failed.
+- Extract an entry for the extraction directory, such as `./`,
+  before the extraction of each entry after it starts.
 
 ## 8.0
 

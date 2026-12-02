@@ -75,8 +75,9 @@ export class PathReservations {
           stripTrailingSlashes(join(normalizeUnicode(name)))
         )
       let node = root
-      for (const part of path.split('/')) {
-        if (node !== root) dirs.add(node)
+      // The root is the extraction directory. It is above each path.
+      for (const part of path === '.' ? [] : path.split('/')) {
+        dirs.add(node)
         const kids = (node.kids ??= new Map<string, Node>())
         let kid = kids.get(part)
         if (!kid)

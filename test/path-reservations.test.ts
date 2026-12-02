@@ -269,3 +269,31 @@ test('long paths with many parts use little memory', async () => {
   // would be more than 250 MiB.
   assert(used < 64 * 1024 * 1024, `${used} bytes`)
 })
+
+// The entry `./` is the extraction directory, which is above each
+// relative path.
+for (const dot of ['./', '.', '', 'a/..']) {
+  test(`the path ${JSON.stringify(dot)} is above each path`, async () => {
+    const { log, task } = tasks()
+    const r = new PathReservations()
+    await Promise.all([
+      r.reserve(['x'], task('before')),
+      r.reserve([dot], task('dot')),
+      r.reserve(['a/'], task('a')),
+      r.reserve(['b/c'], task('c')),
+      r.reserve([dot], task('dot again')),
+    ])
+    assert.deepEqual(log, [
+      'before start',
+      'before end',
+      'dot start',
+      'dot end',
+      'a start',
+      'c start',
+      'a end',
+      'c end',
+      'dot again start',
+      'dot again end',
+    ])
+  })
+}
