@@ -229,14 +229,14 @@ export type ReplaceFSSync = CreateFSSync
 
 /**
  * The subset of `node:fs/promises` that `delete` uses: the functions
- * that read and write an archive file, `stat`, `rename`, and
- * `unlink`.
+ * that read and write an archive file, `stat`, `chmod`, `rename`,
+ * and `unlink`.
  */
 export type DeleteFS = TarFS &
   CreateFS &
-  Pick<ExtractFS, 'rename' | 'unlink'>
+  Pick<ExtractFS, 'chmod' | 'rename' | 'unlink'>
 
 /** The subset of `node:fs` that `deleteSync` uses. */
 export type DeleteFSSync = TarFSSync &
   CreateFSSync &
-  Pick<ExtractFSSync, 'renameSync' | 'unlinkSync'>
+  Pick<ExtractFSSync, 'chmodSync' | 'renameSync' | 'unlinkSync'>
