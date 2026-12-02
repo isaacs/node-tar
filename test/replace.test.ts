@@ -5,6 +5,8 @@ import { assert, describe, test } from 'ubqtest'
 import type { CreateFileHandle } from '../src/fs.js'
 import { AppendScan } from '../src/replace.js'
 import {
+  create,
+  createSync,
   fs,
   fsSync,
   mtime as pinned,
@@ -670,6 +672,19 @@ describe('update', () => {
     })
     return { cwd, file: resolve(cwd, 'a.tar') }
   }
+
+  each('a name of 100 bytes is not added again', async mode => {
+    const name = 'n'.repeat(100)
+    const cwd = testdir({ [name]: 'x' })
+    const file = resolve(cwd, 'a.tar')
+    if (mode.name === 'async') await create({ file, cwd, fs }, [name])
+    else createSync({ file, cwd, fs: fsSync }, [name])
+    assert.deepEqual(pathsOf(file), ['./' + name])
+    await mode.update({ file, cwd }, [name])
+    assert.deepEqual(pathsOf(file), ['./' + name])
+    await mode.update({ file, cwd }, ['./' + name])
+    assert.deepEqual(pathsOf(file), ['./' + name])
+  })
 
   each('a file that is older than its entry is not added', async mode => {
     const { cwd, file } = updateFixture()

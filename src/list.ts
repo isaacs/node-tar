@@ -1,3 +1,4 @@
+import { stripDotSlash } from './strip-dot-slash.js'
 import { stripTrailingSlashes } from './strip-trailing-slashes.js'
 import { dealias, type WithAliases } from './dealias.js'
 import { TarReader, TarReaderSync } from './entries.js'
@@ -8,7 +9,8 @@ import { warn, type WarnOptions } from './warn.js'
 /**
  * Make a filter that passes the entries that `files` lists. An entry
  * passes if `filter` accepts it, and it is in the list or one of its
- * parent directories is. Trailing slashes are ignored.
+ * parent directories is. Trailing slashes are ignored, and one
+ * leading `./` is ignored.
  *
  * The second item of the result reports each listed path that no
  * entry of the archive matched, as a `TAR_ENTRY_ERROR` warning. An
@@ -22,13 +24,15 @@ export const filesFilter = <E>(
   filter: (path: string, entry: E) => boolean,
   report: (opt: WarnOptions) => void,
 ] => {
-  const set = new Set(files.map(f => stripTrailingSlashes(f)))
+  const pathKey = (path: string) =>
+    stripDotSlash(stripTrailingSlashes(path))
+  const set = new Set(files.map(pathKey))
   // The listed paths that no entry matched yet.
   const missing = new Set(set)
   let max = 0
   for (const f of set) max = Math.max(max, f.length)
   const listed = (path: string) => {
-    const p = stripTrailingSlashes(path)
+    const p = pathKey(path)
     const root = p.charAt(0) === '/' ? '/' : '.'
     let found = false
     // Look at the path, and then at each parent directory. One that
