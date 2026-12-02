@@ -1129,14 +1129,22 @@ describe('the stream reads files on demand', () => {
     const reader = stream.getReader()
     assert.equal((await reader.read()).value?.length, 512)
     await new Promise(res => setTimeout(res, 50))
-    assert.deepEqual(calls, [
+    // On NTFS, the `ino` number can be not exact. The pack then calls
+    // `lstat` again after the `open`, for the exact values.
+    const again = calls.slice(2)
+    assert.deepEqual(calls.slice(0, 2), [
       `lstat ${resolve(cwd, 'a')}`,
       `open ${resolve(cwd, 'a')}`,
     ])
+    assert.deepEqual(
+      again,
+      again.map(() => `lstat ${resolve(cwd, 'a')}`),
+    )
+    assert.lessThan(again.length, 2)
     assert.equal(open.size, 1)
     await reader.cancel()
     assert.equal(open.size, 0)
-    assert.equal(calls.length, 2)
+    assert.equal(calls.length, 2 + again.length)
   })
 
   test('an error of a path is the error of the stream', async () => {
@@ -1156,9 +1164,20 @@ describe('the stream reads files on demand', () => {
     assert.deepEqual(calls, [])
     assert.equal(iterator.next().value?.length, 512)
     assert.equal(open.size, 1)
-    assert.equal(calls.length, 2)
+    // On NTFS, the `ino` number can be not exact. The pack then calls
+    // `lstatSync` again after the `openSync`, for the exact values.
+    const count = calls.length
+    assert.deepEqual(
+      calls,
+      [
+        `lstat ${resolve(cwd, 'a')}`,
+        `open ${resolve(cwd, 'a')}`,
+        `lstat ${resolve(cwd, 'a')}`,
+      ].slice(0, count),
+    )
+    assert.greaterThan(count, 1)
     iterator.return?.()
     assert.equal(open.size, 0)
-    assert.equal(calls.length, 2)
+    assert.equal(calls.length, count)
   })
 })
