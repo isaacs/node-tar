@@ -72,7 +72,7 @@ const del = async (
   } finally {
     await handle.close()
   }
-  const { mode } = await fs.stat(file)
+  const bits = (await fs.stat(file)).mode & 0o777
   const tmp = tmpName(file)
   try {
     await create(
@@ -80,13 +80,16 @@ const del = async (
         ...read,
         fs,
         file: tmp,
-        mode: mode & 0o777,
+        mode: bits,
         compress: findCodec(codecs, head.subarray(0, length), file),
         preservePaths: true,
         filter: (path, entry) => !remove(path, entry as never),
       },
       [new TarReader(readFile(fs, file, maxReadSize), { ...read, file })],
     )
+    // `create` treats 0 as the default mode, and `open` applies the
+    // umask. The new file keeps the bits of the archive.
+    await fs.chmod?.(tmp, bits)
     report?.(opt)
     await fs.rename(tmp, file)
   } catch (er) {
@@ -113,7 +116,7 @@ export const deleteSync = (
   } finally {
     fs.closeSync(fd)
   }
-  const { mode } = fs.statSync(file)
+  const bits = fs.statSync(file).mode & 0o777
   const tmp = tmpName(file)
   try {
     createSync(
@@ -121,7 +124,7 @@ export const deleteSync = (
         ...read,
         fs,
         file: tmp,
-        mode: mode & 0o777,
+        mode: bits,
         compress: findCodec(codecs, head.subarray(0, length), file),
         preservePaths: true,
         filter: (path, entry) => !remove(path, entry as never),
@@ -133,6 +136,9 @@ export const deleteSync = (
         }),
       ],
     )
+    // `create` treats 0 as the default mode, and `open` applies the
+    // umask. The new file keeps the bits of the archive.
+    fs.chmodSync?.(tmp, bits)
     report?.(opt)
     fs.renameSync(tmp, file)
   } catch (er) {

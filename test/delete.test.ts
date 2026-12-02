@@ -245,3 +245,79 @@ test('the new file cannot be made', async () => {
   assert.equal(nodeFs.readFileSync(file).equals(data), true)
   assert.deepEqual(nodeFs.readdirSync(dir), ['old.tar'])
 })
+
+// `create` treats a mode of 0 as the default, and `open` applies the
+// umask. The permission bits of the archive are the bits of the new
+// file.
+test('the new file keeps the permission bits of the archive', async () => {
+  const keepBits = async (bits: number, sync: boolean) => {
+    const data = Buffer.from(cat(file('keep.txt', 'keep'), EOA))
+    const dir = testdir({ 'old.tar': data })
+    const archive = resolve(dir, 'old.tar')
+    const chmods: number[] = []
+    const modeOf = (mode: number) => (mode & ~0o777) | bits
+    if (sync) {
+      const fsSync = {
+        ...nodeFs,
+        statSync: (path: string) => {
+          const st = nodeFs.statSync(path)
+          if (path !== archive) return st
+          return Object.assign(st, { mode: modeOf(st.mode) })
+        },
+        chmodSync: (path: string, mode: number) => {
+          chmods.push(mode)
+          nodeFs.chmodSync(path, mode)
+        },
+      } as core.DeleteFSSync
+      coreDeleteSync({ file: archive, fs: fsSync, filter: () => false })
+    } else {
+      const fs: core.DeleteFS = {
+        ...nodeFsPromises,
+        stat: async path => {
+          const st = await nodeFsPromises.stat(path)
+          if (path !== archive) return st
+          return Object.assign(st, { mode: modeOf(st.mode) })
+        },
+        chmod: async (path, mode) => {
+          chmods.push(mode)
+          await nodeFsPromises.chmod(path, mode)
+        },
+      }
+      await core.delete({ file: archive, fs, filter: () => false })
+    }
+    assert.deepEqual(chmods, [bits])
+    if (!isWindows) {
+      assert.equal(nodeFs.statSync(archive).mode & 0o777, bits)
+    }
+    // Only root can read a file that has no permission bits.
+    nodeFs.chmodSync(archive, 0o600)
+    assert.equal(
+      nodeFs.readFileSync(archive).includes(Buffer.from('keep')),
+      true,
+    )
+  }
+  for (const bits of [0, 0o666]) {
+    await keepBits(bits, false)
+    await keepBits(bits, true)
+  }
+})
+
+test('a file system with no chmod', async () => {
+  const data = Buffer.from(
+    cat(file('keep.txt', 'keep'), file('drop.txt', 'drop'), EOA),
+  )
+  for (const sync of [false, true]) {
+    const dir = testdir({ 'old.tar': data })
+    const archive = resolve(dir, 'old.tar')
+    if (sync) {
+      const fsSync = { ...nodeFs, chmodSync: undefined }
+      coreDeleteSync({ file: archive, fs: fsSync }, ['drop.txt'])
+    } else {
+      const fs = { ...nodeFsPromises, chmod: undefined }
+      await core.delete({ file: archive, fs }, ['drop.txt'])
+    }
+    const got = nodeFs.readFileSync(archive)
+    assert.equal(got.includes(Buffer.from('keep')), true)
+    assert.equal(got.includes(Buffer.from('drop')), false)
+  }
+})
