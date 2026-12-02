@@ -5,6 +5,7 @@ import * as winchars from './winchars.js'
 import { gzip, type Codec, type CodecStream } from './codec.js'
 import { concat } from './concat.js'
 import type {
+  CreateBigIntStats,
   CreateFileHandle,
   CreateFS,
   CreateFSSync,
@@ -35,18 +36,41 @@ const slashes = (path: string) => path.replaceAll('\\', '/')
 // The key of two `bigint` values is the key of the same two numbers.
 const idOf = (id: FileId) => `${id.dev}:${id.ino}`
 const BIG = { bigint: true } as const
-// Node.js gives `dev` and `ino` as numbers. A value that is not a
-// safe integer can be the value of more than one file. On NTFS, most
-// `ino` values are not safe integers.
-const lossy = ({ dev, ino }: { dev: number; ino: number }) =>
-  !Number.isSafeInteger(dev) || !Number.isSafeInteger(ino)
+// Without the `bigint` option, Node.js gives `dev` and `ino` as
+// numbers. A value that is not a safe integer can be the value of
+// more than one file. On NTFS, most `ino` values are not safe
+// integers.
+const lossy = ({ dev, ino }: FileId) =>
+  typeof ino === 'number' &&
+  !(Number.isSafeInteger(dev) && Number.isSafeInteger(ino))
+// A function of `fs` can ignore the `bigint` option, so one value can
+// be a number and the other a `bigint`. They are then compared as
+// numbers.
+const eq = (a: number | bigint, b: number | bigint) =>
+  typeof a === typeof b ? a === b : Number(a) === Number(b)
 // True if the two stats can be of one object. One object always
 // gives the same numbers, so numbers that are not exact give no
 // false alarm. Two objects can also give the same numbers.
-const same = (
-  a: { dev: number; ino: number },
-  b: { dev: number; ino: number },
-) => a.dev === b.dev && a.ino === b.ino
+const same = (a: FileId, b: FileId) => eq(a.dev, b.dev) && eq(a.ino, b.ino)
+// The stat that a `filter` gets: each field is a number.
+const numbers = (stat: AnyStats): CreateStats =>
+  typeof stat.size === 'number' ?
+    (stat as CreateStats)
+  : {
+      isFile: () => stat.isFile(),
+      isDirectory: () => stat.isDirectory(),
+      isSymbolicLink: () => stat.isSymbolicLink(),
+      dev: Number(stat.dev),
+      ino: Number(stat.ino),
+      nlink: Number(stat.nlink),
+      mode: Number(stat.mode),
+      uid: Number(stat.uid),
+      gid: Number(stat.gid),
+      size: Number(stat.size),
+      mtime: stat.mtime,
+      atime: stat.atime,
+      ctime: stat.ctime,
+    }
 // True if the exact values are of two objects. A function of `fs`
 // can ignore the `bigint` option. Then the numbers are all that the
 // pack has, and this is false.
@@ -91,12 +115,15 @@ const isSource = (
 const isWriteEntry = (item: object): item is WriteEntry =>
   typeof (item as WriteEntry).encode === 'function'
 
+/** The stat of a path, with or without the `bigint` option. */
+export type AnyStats = CreateStats | CreateBigIntStats
+
 /** A directory above a path, when a pack follows symbolic links. */
 export type Ancestor = { key: string; up?: Ancestor }
 
 /** What `Pack` reads for a path before it writes the entry. */
 export type PackLoad = {
-  stat: CreateStats
+  stat: AnyStats
   /** The identity of the object: the stat, or exact `dev` and `ino`. */
   id: FileId
   type: EntryTypeName
@@ -147,6 +174,8 @@ export abstract class PackBase<
   /** The normalized form of `opt.cwd`. */
   cwd?: string
   win32: boolean
+  /** The option of each stat call, if the `bigint` option is set. */
+  big?: typeof BIG
   maxReadSize: number
   /** The options of `WriteEntry.encode`. */
   header: EncodeOptions
@@ -168,6 +197,7 @@ export abstract class PackBase<
     opt = this.opt = ownOptions(opt)
     this.fs = opt.fs
     this.win32 = opt.platform === 'win32'
+    if (opt.bigint ?? this.win32) this.big = BIG
     this.maxReadSize = countOption(
       'maxReadSize',
       opt.maxReadSize,
@@ -274,7 +304,7 @@ export abstract class PackBase<
    * with `follow` a directory, which a wrong match skips as a
    * directory in itself. Each other object gets no second stat.
    */
-  protected needsExact(stat: CreateStats): boolean {
+  protected needsExact(stat: AnyStats): boolean {
     return (
       lossy(stat) &&
       (stat.isDirectory() ?
@@ -291,11 +321,11 @@ export abstract class PackBase<
    */
   protected plan(
     job: PackJob,
-    stat: CreateStats,
+    stat: AnyStats,
     id: FileId,
   ): EntryTypeName | undefined {
     const { filter } = this.opt
-    if (filter && !filter(job.path, stat)) return
+    if (filter && !filter(job.path, numbers(stat))) return
     if (stat.isDirectory()) {
       for (let a = job.up; a; a = a.up) {
         if (a.key !== idOf(id)) continue
@@ -389,28 +419,29 @@ export abstract class PackBase<
   /** Make the entry for a path. */
   protected pathEntry(
     job: PackJob,
-    stat: CreateStats,
+    stat: AnyStats,
     type: EntryTypeName,
     linkpath: string | undefined,
     body: WriteEntry['body'],
   ): WriteEntry {
     const { processUid, processUname = '' } = this.opt
+    const uid = Number(stat.uid)
     const entry = new WriteEntry(
       {
         path: job.path,
         type,
-        mode: stat.mode,
-        uid: stat.uid,
-        gid: stat.gid,
-        uname: stat.uid === processUid ? processUname : '',
-        size: type === 'File' ? stat.size : 0,
+        mode: Number(stat.mode),
+        uid,
+        gid: Number(stat.gid),
+        uname: uid === processUid ? processUname : '',
+        size: type === 'File' ? Number(stat.size) : 0,
         mtime: stat.mtime,
         atime: stat.atime,
         ctime: stat.ctime,
         linkpath: linkpath && this.win32 ? slashes(linkpath) : linkpath,
-        dev: stat.dev,
-        ino: stat.ino,
-        nlink: stat.nlink,
+        dev: Number(stat.dev),
+        ino: Number(stat.ino),
+        nlink: Number(stat.nlink),
       },
       body,
     )
@@ -743,9 +774,10 @@ export class Pack
   }
 
   // The stat of a path, and the identity of the object.
-  async #stat(fs: CreateFS, path: string): Promise<[CreateStats, FileId]> {
+  async #stat(fs: CreateFS, path: string): Promise<[AnyStats, FileId]> {
     const { follow } = this.opt
-    const stat = await (follow ? fs.stat(path) : fs.lstat(path))
+    const { big } = this
+    const stat = await (follow ? fs.stat(path, big) : fs.lstat(path, big))
     const id =
       !this.needsExact(stat) ?
         stat
@@ -756,7 +788,7 @@ export class Pack
   async #load(
     fs: CreateFS,
     job: PackJob,
-    stat: CreateStats,
+    stat: AnyStats,
     id: FileId,
     type: EntryTypeName,
   ): Promise<PackLoad> {
@@ -768,17 +800,17 @@ export class Pack
     } else if (type === 'Directory' && !noDirRecurse) {
       load.names = await fs.readdir(absolute)
       if (!follow) {
-        const after = await fs.lstat(absolute)
+        const after = await fs.lstat(absolute, this.big)
         load.changed = !after.isDirectory() || !same(stat, after)
       }
     } else if (type === 'File' && stat.size) {
       const handle = await fs.open(absolute, 'r')
       try {
-        const { size } = stat
+        const size = Number(stat.size)
         const length = blockLength(size)
         if (
           !follow &&
-          (!same(stat, await handle.stat()) ||
+          (!same(stat, await handle.stat(this.big)) ||
             (lossy(stat) &&
               differ(
                 await handle.stat(BIG),
@@ -805,12 +837,13 @@ export class Pack
     if (!load) return
     const { stat, id, type, names, buf, handle } = load
     if (load.changed) return this.changed(job, type)
+    const size = Number(stat.size)
     let ok = false
     try {
       const body =
         buf ?
-          buf.subarray(512, 512 + stat.size)
-        : handle && this.#read(handle, stat.size, job.absolute)
+          buf.subarray(512, 512 + size)
+        : handle && this.#read(handle, size, job.absolute)
       const entry = this.pathEntry(
         job,
         stat,
@@ -825,7 +858,7 @@ export class Pack
       }
       await this.opt.onWriteEntry?.(entry)
       // The header goes in the space before a body that is in `buf`.
-      const whole = buf && entry.body === body && entry.size === stat.size
+      const whole = buf && entry.body === body && entry.size === size
       yield* entry.encode(this.header, whole ? buf : undefined)
       if (!whole) yield* bodyBlocks(entry)
       ok = true
@@ -932,9 +965,11 @@ export class PackSync
     const fs = this.fs as CreateFSSync
     const { absolute } = job
     const { follow, noDirRecurse } = this.opt
-    let stat: CreateStats
+    const { big } = this
+    let stat: AnyStats
     try {
-      stat = follow ? fs.statSync(absolute) : fs.lstatSync(absolute)
+      stat =
+        follow ? fs.statSync(absolute, big) : fs.lstatSync(absolute, big)
     } catch (er) {
       return this.missing(job, er)
     }
@@ -954,19 +989,19 @@ export class PackSync
       else if (type === 'Directory' && !noDirRecurse) {
         const names = fs.readdirSync(absolute)
         if (!follow) {
-          const after = fs.lstatSync(absolute)
+          const after = fs.lstatSync(absolute, big)
           if (!after.isDirectory() || !same(stat, after)) {
             return this.changed(job, type)
           }
         }
         jobs.push(...this.children(job, names, id))
       } else if (type === 'File' && stat.size) {
-        const { size } = stat
+        const size = Number(stat.size)
         const length = blockLength(size)
         fd = fs.openSync(absolute, 'r')
         if (
           !follow &&
-          (!same(stat, fs.fstatSync(fd)) ||
+          (!same(stat, fs.fstatSync(fd, big)) ||
             (lossy(stat) &&
               differ(
                 fs.fstatSync(fd, BIG),
@@ -986,7 +1021,8 @@ export class PackSync
       const entry = this.pathEntry(job, stat, type, linkpath, body)
       this.opt.onWriteEntry?.(entry)
       // The header goes in the space before a body that is in `buf`.
-      const whole = buf && entry.body === body && entry.size === stat.size
+      const whole =
+        buf && entry.body === body && entry.size === Number(stat.size)
       yield* entry.encode(this.header, whole ? buf : undefined)
       if (!whole) yield* bodyBlocksSync(entry)
       ok = true

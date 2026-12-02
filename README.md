@@ -294,6 +294,11 @@ Notes for a `CreateFS`:
   stat. Node.js gives the two values as numbers. On Windows, most
   `ino` values are too large for a number, and then two files can
   have the same number.
+- With the `bigint` option, each call of `lstat`, `stat`, and `stat`
+  of the handle has the option `{ bigint: true }`. `lstat` and
+  `stat` must then give all the fields of `CreateBigIntStats`, or
+  ignore the option. `create()` makes no other call for exact
+  values. The notes below are for a `create()` without the option.
 - A wrong match loses data in two cases: a file with more than one
   link is written as a hard link to a different file, and with
   `follow`, a directory is skipped as a directory in itself. Only in
@@ -787,6 +792,17 @@ Options:
   group and of others. With `gzip`, the header of the gzip data does
   not name the system.
 - `follow` Add the target of a symbolic link, not the link.
+- `bigint` Call `lstat`, `stat`, and `stat` of a file handle with the
+  option `{ bigint: true }`, to get the exact `dev` and `ino` of each
+  path. Default: true on Windows (with the `platform` `'win32'`),
+  false on other systems. Set it to true for a file system with
+  large `ino` values on another system, such as an NTFS volume on
+  Linux. With it:
+  - No added call is made to get exact values.
+  - A `filter` gets a stat with numbers that `create()` makes. It
+    has the fields of `CreateStats`, and it is not the object of the
+    file system. Without a `filter`, `create()` does not make it.
+  - A time can be 1 ms less than the time without the option.
 - `noDirRecurse` Add a directory without the entries in it.
 - `preservePaths` Keep a root at the start of a path, such as `/`. By
   default the root is removed, with a `TAR_ENTRY_INFO` warning.

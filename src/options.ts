@@ -293,6 +293,16 @@ export type PackOptionsBase<E extends EntryData> = WarnOptions & {
   noPax?: boolean
   /** Add the target of a symbolic link, not the link. */
   follow?: boolean
+  /**
+   * Call `lstat`, `stat`, and `stat` of a file handle with the option
+   * `bigint: true`, to get the exact `dev` and `ino` of each path.
+   * Default: true with the `platform` `'win32'`, false if not. Without
+   * it, the numbers are not exact on a file system with large `ino`
+   * values, such as NTFS, and more calls are made to get the exact
+   * values. With it, a `filter` gets a stat with numbers that is not
+   * the object of the file system.
+   */
+  bigint?: boolean
   /** Add a directory without the entries in it. */
   noDirRecurse?: boolean
   /** Write no `mtime`. */
