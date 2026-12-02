@@ -169,33 +169,37 @@ export const collect = async (
   return Buffer.concat(parts)
 }
 
+// The platform of the system. The helpers change the numbers of a
+// stat, so a test has no `bigint` option unless it sets one.
+const own = <T extends object>(opt: T): T => sys({ bigint: false, ...opt })
+
 /** `Pack` of the core, with the platform of the system. */
 export class Pack extends CorePack {
   constructor(opt: PackOptions = {}) {
-    super(sys(opt))
+    super(own(opt))
   }
 }
 
 /** `PackSync` of the core, with the platform of the system. */
 export class PackSync extends CorePackSync {
   constructor(opt: PackOptionsSync = {}) {
-    super(sys(opt))
+    super(own(opt))
   }
 }
 
 // Each command of the core, with the platform of the system.
 export const create = ((opt, files) =>
-  coreCreate(sys(opt), files)) as typeof coreCreate
+  coreCreate(own(opt), files)) as typeof coreCreate
 export const createSync = ((opt, files) =>
-  coreCreateSync(sys(opt), files)) as typeof coreCreateSync
+  coreCreateSync(own(opt), files)) as typeof coreCreateSync
 export const replace: typeof coreReplace = (opt, files) =>
-  coreReplace(sys(opt), files)
+  coreReplace(own(opt), files)
 export const replaceSync: typeof coreReplaceSync = (opt, files) =>
-  coreReplaceSync(sys(opt), files)
+  coreReplaceSync(own(opt), files)
 export const update: typeof coreUpdate = (opt, files) =>
-  coreUpdate(sys(opt), files)
+  coreUpdate(own(opt), files)
 export const updateSync: typeof coreUpdateSync = (opt, files) =>
-  coreUpdateSync(sys(opt), files)
+  coreUpdateSync(own(opt), files)
 
 const defaults = { processUid: uid, processUname: 'isaacs' }
 

@@ -140,6 +140,26 @@ export type CreateStats = {
   ctime: Date
 }
 
+/**
+ * The subset of the `Stats` that `lstat` gives with the option
+ * `bigint: true`.
+ */
+export type CreateBigIntStats = {
+  isFile(): boolean
+  isDirectory(): boolean
+  isSymbolicLink(): boolean
+  dev: bigint
+  ino: bigint
+  nlink: bigint
+  mode: bigint
+  uid: bigint
+  gid: bigint
+  size: bigint
+  mtime: Date
+  atime: Date
+  ctime: Date
+}
+
 /** The subset of a `FileHandle` that the creation uses. */
 export type CreateFileHandle = {
   read(
@@ -155,7 +175,7 @@ export type CreateFileHandle = {
     position: number,
   ): Promise<{ bytesWritten: number }>
   stat(): Promise<{ size: number; dev: number; ino: number }>
-  stat(options: BigIntOption): Promise<FileId>
+  stat(options?: BigIntOption): Promise<FileId>
   close(): Promise<void>
 }
 
@@ -163,13 +183,19 @@ export type CreateFileHandle = {
  * The subset of `node:fs/promises` that the creation uses. It also
  * fits `TarFS`, which reads an `@archive` operand.
  *
- * The creation calls `lstat` (`stat` with `follow`) a second time,
- * with the option `bigint: true`, only when the `dev` or `ino` number
- * is not a safe integer, and only for a file with more than one link,
- * or with `follow` for a directory. For a file that it reads, with
- * such a number and without `follow`, it calls `stat` of the handle
- * and `lstat` with the option after the `open`. A function can
- * ignore the option and return numbers.
+ * With the `bigint` option of the creation, each call of `lstat`,
+ * `stat`, and `stat` of the handle has the option `bigint: true`.
+ * `lstat` and `stat` then give all the fields of
+ * `CreateBigIntStats`.
+ *
+ * Without it, the creation calls `lstat` (`stat` with `follow`) a
+ * second time, with the option `bigint: true`, only when the `dev`
+ * or `ino` number is not a safe integer, and only for a file with
+ * more than one link, or with `follow` for a directory. For a file
+ * that it reads, with such a number and without `follow`, it calls
+ * `stat` of the handle and `lstat` with the option after the `open`.
+ *
+ * A function can ignore the option and return numbers.
  */
 export type CreateFS = {
   open(
@@ -178,9 +204,15 @@ export type CreateFS = {
     mode?: number,
   ): Promise<CreateFileHandle>
   lstat(path: string): Promise<CreateStats>
-  lstat(path: string, options: BigIntOption): Promise<FileId>
+  lstat(
+    path: string,
+    options?: BigIntOption,
+  ): Promise<CreateStats | CreateBigIntStats>
   stat(path: string): Promise<CreateStats>
-  stat(path: string, options: BigIntOption): Promise<FileId>
+  stat(
+    path: string,
+    options?: BigIntOption,
+  ): Promise<CreateStats | CreateBigIntStats>
   readdir(path: string): Promise<string[]>
   readlink(path: string): Promise<string>
 }
@@ -193,7 +225,7 @@ export type CreateFS = {
 export type CreateFSSync = {
   openSync(path: string, flags: string, mode?: number): number
   fstatSync(fd: number): { size: number; dev: number; ino: number }
-  fstatSync(fd: number, options: BigIntOption): FileId
+  fstatSync(fd: number, options?: BigIntOption): FileId
   readSync(
     fd: number,
     buffer: Uint8Array,
@@ -210,9 +242,15 @@ export type CreateFSSync = {
   ): number
   closeSync(fd: number): void
   lstatSync(path: string): CreateStats
-  lstatSync(path: string, options: BigIntOption): FileId
+  lstatSync(
+    path: string,
+    options?: BigIntOption,
+  ): CreateStats | CreateBigIntStats
   statSync(path: string): CreateStats
-  statSync(path: string, options: BigIntOption): FileId
+  statSync(
+    path: string,
+    options?: BigIntOption,
+  ): CreateStats | CreateBigIntStats
   readdirSync(path: string): string[]
   readlinkSync(path: string): string
 }

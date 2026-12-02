@@ -73,6 +73,14 @@ A new API. See "Migration from version 7" in the README.
 
 ### New features
 
+- The `bigint` option of `create()`, `replace()`, `update()`, and
+  `Pack`: each stat call has the option `{ bigint: true }`, so the
+  `dev` and `ino` of each path are exact, with no added call. The
+  default is true on Windows, where most `ino` numbers are not safe
+  integers, and false on other systems. A `filter` then gets a stat
+  with numbers that is not the object of the file system. With the
+  option, `lstat` and `stat` of a `CreateFS` give
+  `CreateBigIntStats`.
 - `delete()` and `deleteSync()` remove entries from an archive file:
   the paths in a list, the entries that a `filter` accepts, or both.
   The archive keeps its compression.
