@@ -210,6 +210,14 @@ A new API. See "Migration from version 7" in the README.
 
 ### Bug fixes
 
+- `create()` finds a file or a directory that is a different object
+  after its `lstat` also when the two objects have the same `ino`
+  number, as they can on Windows. For a directory, it checks the type
+  again after `readdir`. For a file with numbers that are not safe
+  integers, it compares the exact values of the handle and of the
+  path. Before, it compared only the numbers, and it could read a
+  symbolic link that replaced the path. `stat` of the handle and
+  `fstatSync` can get the option `{ bigint: true }`.
 - The parser uses the prefix, `uname`, `gname`, `devmaj`, and
   `devmin` of a header with the magic `ustar` and a NUL, for each
   version. It used them only for the version `00`, and other tar

@@ -21,6 +21,7 @@ import type {
   CreateFS,
   CreateFSSync,
   CreateStats,
+  FileId,
 } from '../src/fs.js'
 import {
   create as coreCreate,
@@ -2210,27 +2211,33 @@ describe('a path that changes while the pack reads it', () => {
   needsSymlink()
 
   // A file system that calls `swap` after the first lstat of `path`.
-  const swapAfterLstat = (path: string, swap: () => void): Over => {
+  // With `ino`, each lstat of `path` gives that `ino` number, as two
+  // objects can on NTFS.
+  const swapAfterLstat = (
+    path: string,
+    swap: () => void,
+    ino?: number,
+  ): Over => {
     let done = false
-    const after = (p: string) => {
-      if (p !== path || done) return
-      done = true
-      swap()
+    const after = <T extends object>(p: string, stat: T): T => {
+      if (p !== path) return stat
+      if (!done) {
+        done = true
+        swap()
+      }
+      return ino === undefined ? stat : Object.assign(stat, { ino })
     }
     return {
       async: {
-        lstat: (async (p: string, ...more: []) => {
-          const stat = await fs.lstat(p, ...more)
-          after(p)
-          return stat
-        }) as CreateFS['lstat'],
+        lstat: (async (p: string, ...more: []) =>
+          after(p, await fs.lstat(p, ...more))) as CreateFS['lstat'],
       },
       sync: {
-        lstatSync: ((p: string, ...more: []) => {
-          const stat = fsSync.lstatSync(p, ...more)
-          after(p)
-          return stat
-        }) as CreateFSSync['lstatSync'],
+        lstatSync: ((p: string, ...more: []) =>
+          after(
+            p,
+            fsSync.lstatSync(p, ...more),
+          )) as CreateFSSync['lstatSync'],
       },
     }
   }
@@ -2288,38 +2295,47 @@ describe('a path that changes while the pack reads it', () => {
     assert.equal(t.open.size, 0)
   })
 
-  const dirFixture = () => {
+  const dirFixture = (ino?: number) => {
     const cwd = testdir({
       tree: { a: 'aaa', victim: { inside: 'ok' } },
       private: { secret: 'SECRET DATA' },
       moved: {},
     })
     const victim = resolve(cwd, 'tree/victim')
-    const over = swapAfterLstat(victim, () => {
-      nodeFs.renameSync(victim, resolve(cwd, 'moved/victim'))
-      nodeFs.symlinkSync('../private', victim)
-    })
+    const over = swapAfterLstat(
+      victim,
+      () => {
+        nodeFs.renameSync(victim, resolve(cwd, 'moved/victim'))
+        nodeFs.symlinkSync('../private', victim)
+      },
+      ino,
+    )
     return { cwd, victim, over }
   }
 
-  each(
-    'a directory that is a symlink at readdir is not listed',
-    async mode => {
-      const { cwd, victim, over } = dirFixture()
-      const { warnings, onwarn } = warner()
-      const data = await mode.run({ cwd, onwarn }, ['tree'], over)
-      assert.notContains(data.toString(), 'SECRET')
-      assert.notContains(data.toString(), 'secret')
-      assert.deepEqual(paths(data), ['tree/', 'tree/a'])
-      assert.match<unknown>(warnings, [
-        [
-          'TAR_ENTRY_ERROR',
-          'directory changed between lstat and readdir',
-          { path: 'tree/victim', absolute: victim },
-        ],
-      ])
-    },
-  )
+  for (const [name, ino] of [
+    ['', undefined],
+    [' with the same ino number', 5],
+  ] as const) {
+    each(
+      `a directory that is a symlink${name} at readdir is not listed`,
+      async mode => {
+        const { cwd, victim, over } = dirFixture(ino)
+        const { warnings, onwarn } = warner()
+        const data = await mode.run({ cwd, onwarn }, ['tree'], over)
+        assert.notContains(data.toString(), 'SECRET')
+        assert.notContains(data.toString(), 'secret')
+        assert.deepEqual(paths(data), ['tree/', 'tree/a'])
+        assert.match<unknown>(warnings, [
+          [
+            'TAR_ENTRY_ERROR',
+            'directory changed between lstat and readdir',
+            { path: 'tree/victim', absolute: victim },
+          ],
+        ])
+      },
+    )
+  }
 
   each(
     'a directory that is a symlink at readdir: strict throws',
@@ -2370,8 +2386,8 @@ describe('dev and ino numbers that are not exact', () => {
   // A file system with chosen numbers for each name in `inos`: the
   // `dev` 7, the `ino` as a number, and `nlink`. With the `bigint`
   // option, a stat gives the exact `ino`. `exact` has the path of
-  // each call with that option. With `bigint: false`, the functions
-  // ignore the option.
+  // each call of `lstat` and `stat` with that option. With
+  // `bigint: false`, the functions ignore the option.
   const chosen = (
     inos: Record<string, bigint>,
     { nlink = 1, bigint = true } = {},
@@ -2381,10 +2397,11 @@ describe('dev and ino numbers that are not exact', () => {
       path: string,
       stat: T,
       option?: unknown,
+      handle = false,
     ) => {
       const ino = inos[path.replaceAll('\\', '/').split('/').pop() ?? '']
       if (ino === undefined) return stat
-      if (option) exact.push(path)
+      if (option && !handle) exact.push(path)
       if (option && bigint) return { dev: 7n, ino }
       if ('nlink' in stat) stat.nlink = nlink
       return Object.assign(stat, { dev: 7, ino: Number(ino) })
@@ -2410,8 +2427,13 @@ describe('dev and ino numbers that are not exact', () => {
             read: (...a) => handle.read(...a),
             write: (...a) => handle.write(...a),
             close: () => handle.close(),
-            stat: async () =>
-              result(path, await handle.stat()) as nodeFs.Stats,
+            stat: (async (option?: unknown) =>
+              result(
+                path,
+                await handle.stat(),
+                option,
+                true,
+              )) as CreateFileHandle['stat'],
           }
           return wrapped
         },
@@ -2434,8 +2456,13 @@ describe('dev and ino numbers that are not exact', () => {
           fds.set(fd, path)
           return fd
         },
-        fstatSync: fd =>
-          result(fds.get(fd) ?? '', nodeFs.fstatSync(fd)) as nodeFs.Stats,
+        fstatSync: ((fd: number, option?: unknown) =>
+          result(
+            fds.get(fd) ?? '',
+            nodeFs.fstatSync(fd),
+            option,
+            true,
+          )) as CreateFSSync['fstatSync'],
       },
     }
     return { exact, over }
@@ -2511,25 +2538,116 @@ describe('dev and ino numbers that are not exact', () => {
     },
   )
 
-  // A wrong match of a file with one link loses no data, so the pack
-  // does not ask for the exact values.
+  // A file with one link gets no exact values before the `open`.
+  // After the `open`, the pack compares the exact values of the
+  // handle and of the path. A file with no bytes is not opened.
   each(
-    'numbers that are not exact and one link: one lstat',
+    'numbers that are not exact and one link: an lstat after the open',
     async mode => {
-      const cwd = testdir({ a: 'aaa', b: 'bbb' })
-      const { exact, over } = chosen({ a: ONE, b: TWO })
+      const cwd = testdir({ a: 'aaa', b: 'bbb', empty: '' })
+      const { exact, over } = chosen({ a: ONE, b: TWO, empty: ONE })
       const t = tracked(over)
       const { warnings, onwarn } = warner()
-      const data = await mode.run({ cwd, onwarn }, ['a', 'b'], t.over)
+      const data = await mode.run(
+        { cwd, onwarn },
+        ['a', 'b', 'empty'],
+        t.over,
+      )
       assert.deepEqual(brief(data), [
         ['File', 'a', 'aaa'],
         ['File', 'b', 'bbb'],
+        ['File', 'empty', ''],
       ])
-      assert.deepEqual(statCalls(t.calls, cwd), ['lstat a', 'lstat b'])
-      assert.deepEqual(exact, [])
+      assert.deepEqual(statCalls(t.calls, cwd), [
+        'lstat a',
+        'lstat a',
+        'lstat b',
+        'lstat b',
+        'lstat empty',
+      ])
+      assert.deepEqual(from(exact, cwd), ['a', 'b'])
       assert.deepEqual(warnings, [])
     },
   )
+
+  // A file system where the path and the open file have the same
+  // `dev` and `ino` numbers. With the `bigint` option, the handle
+  // gives `fd` and the path gives `path`. With `undefined`, the
+  // function ignores the option.
+  const ids = (fd?: FileId, path?: FileId): Over => {
+    const num = <T extends object>(stat: T) =>
+      Object.assign(stat, { dev: 7, ino: Number(ONE) })
+    return {
+      async: {
+        lstat: (async (p: string, option?: unknown) =>
+          (option && path) ||
+          num(pin(await nodeFsPromises.lstat(p)))) as CreateFS['lstat'],
+        open: async (p, flags, mode) => {
+          const handle = await nodeFsPromises.open(p, flags, mode)
+          const wrapped: CreateFileHandle = {
+            read: (...a) => handle.read(...a),
+            write: (...a) => handle.write(...a),
+            close: () => handle.close(),
+            stat: (async (option?: unknown) =>
+              (option && fd) ||
+              num(await handle.stat())) as CreateFileHandle['stat'],
+          }
+          return wrapped
+        },
+      },
+      sync: {
+        lstatSync: ((p: string, option?: unknown) =>
+          (option && path) ||
+          num(pin(nodeFs.lstatSync(p)))) as CreateFSSync['lstatSync'],
+        fstatSync: ((d: number, option?: unknown) =>
+          (option && fd) ||
+          num(nodeFs.fstatSync(d))) as CreateFSSync['fstatSync'],
+      },
+    }
+  }
+
+  for (const [name, fd, path] of [
+    ['ino', { dev: 7n, ino: TWO }, { dev: 7n, ino: ONE }],
+    ['dev', { dev: 8n, ino: ONE }, { dev: 7n, ino: ONE }],
+  ] as const) {
+    each(
+      `a file that is a different object at open, by the exact ${name}`,
+      async mode => {
+        const cwd = testdir({ victim: 'SECRET DATA', z: 'zzz' })
+        const { warnings, onwarn } = warner()
+        const t = tracked(ids(fd, path))
+        const data = await mode.run({ cwd, onwarn }, ['victim'], t.over)
+        assert.notContains(data.toString(), 'SECRET')
+        assert.deepEqual(paths(data), [])
+        assert.match<unknown>(warnings, [
+          [
+            'TAR_ENTRY_ERROR',
+            'file changed between lstat and open',
+            { path: 'victim' },
+          ],
+        ])
+        assert.equal(t.open.size, 0)
+      },
+    )
+  }
+
+  for (const [name, fd, path] of [
+    [
+      'the same exact values',
+      { dev: 7n, ino: ONE },
+      { dev: 7n, ino: ONE },
+    ],
+    ['a handle that ignores the option', undefined, { dev: 7n, ino: ONE }],
+    ['an lstat that ignores the option', { dev: 7n, ino: TWO }, undefined],
+  ] as const) {
+    each(`a file is read with ${name}`, async mode => {
+      const cwd = testdir({ a: 'aaa' })
+      const { warnings, onwarn } = warner()
+      const data = await mode.run({ cwd, onwarn }, ['a'], ids(fd, path))
+      assert.deepEqual(brief(data), [['File', 'a', 'aaa']])
+      assert.deepEqual(warnings, [])
+    })
+  }
 
   each(
     'a directory with such numbers and no follow: one lstat',
@@ -2546,6 +2664,7 @@ describe('dev and ino numbers that are not exact', () => {
 
       // The pack that reads a directory calls `lstat` again after the
       // `readdir`, with no option, to find a directory that changed.
+      // The file gets an `lstat` with the option after its `open`.
       t.calls.length = 0
       assert.deepEqual(
         brief(await mode.run({ cwd, onwarn }, ['d'], t.over)),
@@ -2561,8 +2680,9 @@ describe('dev and ino numbers that are not exact', () => {
         'lstat d/e',
         'lstat d/e',
         'lstat d/e/f',
+        'lstat d/e/f',
       ])
-      assert.deepEqual(exact, [])
+      assert.deepEqual(from(exact, cwd), ['d/e/f'])
       assert.deepEqual(warnings, [])
     },
   )

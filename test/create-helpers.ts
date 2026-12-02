@@ -328,7 +328,8 @@ export const tracked = (over: Over = {}) => {
       const wrapped: CreateFileHandle = {
         read: (...a) => handle.read(...a),
         write: (...a) => handle.write(...a),
-        stat: () => handle.stat(),
+        stat: ((...a: []) =>
+          handle.stat(...a)) as CreateFileHandle['stat'],
         close: () => {
           open.delete(handle)
           return handle.close()

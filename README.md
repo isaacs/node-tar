@@ -266,7 +266,7 @@ has the signature of the function of the same name in
 | ----------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `TarFS`     | `list()` and `extract()` with `file`, and an `@archive` operand | `open(path, 'r')`. The handle has `read`, `stat`, and `close`.                                                                                                                                                      |
 | `ExtractFS` | `extract()`                                                     | `open`, `stat`, `lstat`, `mkdir`, `chmod`, `chown`, `lchown`, `utimes`, `lutimes`, `rmdir`, `unlink`, `rename`, `link`, `symlink`. The handle has `write`, `utimes`, `chown`, and `close`. `constants` is optional. |
-| `CreateFS`  | `create()`                                                      | `open`, `lstat`, `stat`, `readdir`, `readlink`. The handle has `read`, `write`, `stat`, and `close`. `lstat` and `stat` can get the option `{ bigint: true }`.                                                      |
+| `CreateFS`  | `create()`                                                      | `open`, `lstat`, `stat`, `readdir`, `readlink`. The handle has `read`, `write`, `stat`, and `close`. `lstat`, `stat`, and `stat` of the handle can get the option `{ bigint: true }`.                               |
 | `ReplaceFS` | `replace()`, `update()`                                         | The same as `CreateFS`. `open` gets the flags `'r+'`, `'w+'`, and `'r'`.                                                                                                                                            |
 | `DeleteFS`  | `delete()`                                                      | `TarFS` and `CreateFS`, and `rename` and `unlink`.                                                                                                                                                                  |
 
@@ -302,8 +302,15 @@ Notes for a `CreateFS`:
   the option `{ bigint: true }`, and reads the `dev` and `ino` of the
   result. `node:fs` gives exact `bigint` values with this option.
 - A file with one link, and a directory without `follow`, never get
-  that call. The check that a path is the same object after `open`
-  and after `readdir` compares the numbers.
+  that call before they are read.
+- Without `follow`, `create()` checks that a path is the same object
+  after `open` and after `readdir`. For a directory, it calls `lstat`
+  again, and compares the type and the numbers. A different
+  directory with the same numbers is not found. For a file, it
+  compares the numbers of the handle. When they are not safe
+  integers, it also calls `stat` of the handle, and `lstat` if it
+  does not have the exact values, with the option
+  `{ bigint: true }`, and compares the exact values.
 - Your function can ignore the option and return the stat with
   numbers. `create()` then uses the numbers. Two files with the same
   `dev` and `ino` numbers, and more than one link, are then one file

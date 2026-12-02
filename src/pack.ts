@@ -40,13 +40,20 @@ const BIG = { bigint: true } as const
 // `ino` values are not safe integers.
 const lossy = ({ dev, ino }: { dev: number; ino: number }) =>
   !Number.isSafeInteger(dev) || !Number.isSafeInteger(ino)
-// True if the path is still the object of its stat. The numbers are
-// enough here: one object always gives the same numbers, so numbers
-// that are not exact give no false alarm, and need no second stat.
+// True if the two stats can be of one object. One object always
+// gives the same numbers, so numbers that are not exact give no
+// false alarm. Two objects can also give the same numbers.
 const same = (
   a: { dev: number; ino: number },
   b: { dev: number; ino: number },
 ) => a.dev === b.dev && a.ino === b.ino
+// True if the exact values are of two objects. A function of `fs`
+// can ignore the `bigint` option. Then the numbers are all that the
+// pack has, and this is false.
+const differ = (a: FileId, b: FileId) =>
+  typeof a.ino === 'bigint' &&
+  typeof b.ino === 'bigint' &&
+  !(a.dev === b.dev && a.ino === b.ino)
 
 const eof = (message: string, path: string) =>
   Object.assign(new Error(message), { path, syscall: 'read', code: 'EOF' })
@@ -760,13 +767,24 @@ export class Pack
       load.linkpath = await fs.readlink(absolute)
     } else if (type === 'Directory' && !noDirRecurse) {
       load.names = await fs.readdir(absolute)
-      load.changed = !follow && !same(stat, await fs.lstat(absolute))
+      if (!follow) {
+        const after = await fs.lstat(absolute)
+        load.changed = !after.isDirectory() || !same(stat, after)
+      }
     } else if (type === 'File' && stat.size) {
       const handle = await fs.open(absolute, 'r')
       try {
         const { size } = stat
         const length = blockLength(size)
-        if (!follow && !same(stat, await handle.stat())) {
+        if (
+          !follow &&
+          (!same(stat, await handle.stat()) ||
+            (lossy(stat) &&
+              differ(
+                await handle.stat(BIG),
+                id === stat ? await fs.lstat(absolute, BIG) : id,
+              )))
+        ) {
           load.changed = true
         } else if (length > this.maxReadSize) load.handle = handle
         else {
@@ -935,15 +953,26 @@ export class PackSync
       if (type === 'SymbolicLink') linkpath = fs.readlinkSync(absolute)
       else if (type === 'Directory' && !noDirRecurse) {
         const names = fs.readdirSync(absolute)
-        if (!follow && !same(stat, fs.lstatSync(absolute))) {
-          return this.changed(job, type)
+        if (!follow) {
+          const after = fs.lstatSync(absolute)
+          if (!after.isDirectory() || !same(stat, after)) {
+            return this.changed(job, type)
+          }
         }
         jobs.push(...this.children(job, names, id))
       } else if (type === 'File' && stat.size) {
         const { size } = stat
         const length = blockLength(size)
         fd = fs.openSync(absolute, 'r')
-        if (!follow && !same(stat, fs.fstatSync(fd))) {
+        if (
+          !follow &&
+          (!same(stat, fs.fstatSync(fd)) ||
+            (lossy(stat) &&
+              differ(
+                fs.fstatSync(fd, BIG),
+                id === stat ? fs.lstatSync(absolute, BIG) : id,
+              )))
+        ) {
           return this.changed(job, type)
         }
         if (length > this.maxReadSize) {
