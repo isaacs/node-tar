@@ -14,6 +14,9 @@
   with numbers that is not the object of the file system. A time can
   be 1 ms less than before. Set `bigint: false` for the behavior of
   8.0.
+- Keep the `mode` of the resulting archive consistent when
+  running `tar.delete()`, when the `DeleteFS` includes a `chmod`
+  method.
 
 ## 8.0
 
