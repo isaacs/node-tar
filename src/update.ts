@@ -38,7 +38,7 @@ const newer = <
       const archived =
         mtimeCache.get(path) ??
         mtimeCache.get(key) ??
-        (key.startsWith('/') ? undefined : mtimeCache.get('./' + key))
+        mtimeCache.get('./' + key)
       return !archived || !entry.mtime || isNewer(entry.mtime, archived)
     },
   }
