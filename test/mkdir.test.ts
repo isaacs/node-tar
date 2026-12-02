@@ -188,3 +188,96 @@ for (const mode of modes) {
     })
   })
 }
+
+// With `unlink`, two entries in one directory replace the same file
+// at the same time. Each hook does the work of the other entry, one
+// time, at a different point of this one.
+describe('unlink: another entry replaces the same path', () => {
+  const other = (work: (path: string) => void) => {
+    let done = false
+    return (path: unknown) => {
+      if (done) return
+      done = true
+      work(String(path))
+    }
+  }
+  const replace = (path: string) => {
+    nodeFs.unlinkSync(path)
+    nodeFs.mkdirSync(path)
+  }
+  const cases: [string, FsOp, (path: string) => void][] = [
+    ['removed before lstat', 'lstat', nodeFs.unlinkSync],
+    ['replaced before lstat', 'lstat', replace],
+    ['removed before unlink', 'unlink', nodeFs.unlinkSync],
+    ['replaced before unlink', 'unlink', replace],
+  ]
+  for (const [name, op, work] of cases) {
+    test(name, async () => {
+      const cwd = testdir({ d: '' })
+      await run(
+        'async',
+        cwd + '/d/a',
+        { cwd, unlink: true },
+        {
+          [op]: other(work),
+        },
+      )
+      assert(nodeFs.lstatSync(cwd + '/d/a').isDirectory())
+    })
+  }
+
+  test('made before the second mkdir', async () => {
+    const cwd = testdir({ d: '' })
+    let n = 0
+    await run(
+      'async',
+      cwd + '/d/a',
+      { cwd, unlink: true },
+      {
+        mkdir: path => {
+          if (path === cwd + '/d' && ++n === 2) nodeFs.mkdirSync(path)
+        },
+      },
+    )
+    assert(nodeFs.lstatSync(cwd + '/d/a').isDirectory())
+  })
+
+  test('a failure to remove the path is an error', async () => {
+    const cwd = testdir({ d: '' })
+    const er = Object.assign(new Error('no'), { code: 'EACCES' })
+    await assert.rejects(
+      run(
+        'async',
+        cwd + '/d/a',
+        { cwd, unlink: true },
+        {
+          unlink: () => {
+            throw er
+          },
+        },
+      ),
+      { code: 'EACCES' },
+    )
+    assert(nodeFs.lstatSync(cwd + '/d').isFile())
+  })
+
+  test('a failure to make the path is an error', async () => {
+    const cwd = testdir({ d: '' })
+    const er = Object.assign(new Error('no'), { code: 'EACCES' })
+    let n = 0
+    await assert.rejects(
+      run(
+        'async',
+        cwd + '/d/a',
+        { cwd, unlink: true },
+        {
+          mkdir: () => {
+            if (++n === 2) throw er
+          },
+        },
+      ),
+      { code: 'EACCES' },
+    )
+    assert(!nodeFs.existsSync(cwd + '/d'))
+  })
+})

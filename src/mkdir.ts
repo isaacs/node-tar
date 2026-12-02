@@ -98,9 +98,14 @@ export const mkdir = async (
       try {
         await fs.mkdir(part, { mode })
       } catch (er) {
-        const st = await fs.lstat(part)
-        if (st.isDirectory()) continue
-        if (!opt.unlink) {
+        // With `unlink`, an entry in the same directory can replace
+        // this path at the same time. So the path can be gone, or
+        // it can become a directory, before each call here.
+        const st = await fs.lstat(part).catch((e: unknown) => {
+          if (!opt.unlink) throw e
+        })
+        if (st?.isDirectory()) continue
+        if (st && !opt.unlink) {
           throw st.isSymbolicLink() ?
               new SymlinkError(
                 part,
@@ -108,8 +113,18 @@ export const mkdir = async (
               )
             : er
         }
-        await fs.unlink(part)
-        await fs.mkdir(part, { mode })
+        try {
+          if (st) {
+            await fs.unlink(part).catch((e: ErrorWithCode) => {
+              if (e?.code !== 'ENOENT') throw e
+            })
+          }
+          await fs.mkdir(part, { mode })
+        } catch (e) {
+          const now = await fs.lstat(part).catch(() => undefined)
+          if (now?.isDirectory()) continue
+          throw e
+        }
       }
       made.push(part)
     }

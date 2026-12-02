@@ -17,6 +17,9 @@
 - Keep the `mode` of the resulting archive consistent when
   running `tar.delete()`, when the `DeleteFS` includes a `chmod`
   method.
+- With the `unlink` option, extract each entry of a directory that
+  replaces a file or a link. Before, two entries could replace the
+  path at the same time, and one of them failed.
 
 ## 8.0
 
