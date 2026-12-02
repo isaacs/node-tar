@@ -55,3 +55,10 @@ jobs:
 
       - name: Run the benchmark
         run: node scripts/benchmark/bigint-stats.js --rounds=25
+
+      # The default of the option is true on Windows.
+      - name: Run Tests
+        if: always()
+        run: npm test
+        env:
+          UBQ_COVERAGE_CHECK: '1'

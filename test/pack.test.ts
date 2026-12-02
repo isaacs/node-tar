@@ -2281,6 +2281,50 @@ describe('a path that changes while the pack reads it', () => {
     )
   }
 
+  each(
+    'with bigint, a file that is a symlink at open is not read',
+    async mode => {
+      const { cwd, victim, over } = fileFixture()
+      const { warnings, onwarn } = warner()
+      const data = await mode.run(
+        { cwd, onwarn, bigint: true },
+        ['tree/a', 'tree/victim', 'tree/z'],
+        over,
+      )
+      assert.notContains(data.toString(), 'SECRET')
+      assert.deepEqual(paths(data), ['tree/a', 'tree/z'])
+      assert.match<unknown>(warnings, [
+        [
+          'TAR_ENTRY_ERROR',
+          'file changed between lstat and open',
+          { path: 'tree/victim', absolute: victim },
+        ],
+      ])
+    },
+  )
+
+  each(
+    'with bigint, a directory that is a symlink is not listed',
+    async mode => {
+      const { cwd, victim, over } = dirFixture()
+      const { warnings, onwarn } = warner()
+      const data = await mode.run(
+        { cwd, onwarn, bigint: true },
+        ['tree'],
+        over,
+      )
+      assert.notContains(data.toString(), 'SECRET')
+      assert.deepEqual(paths(data), ['tree/', 'tree/a'])
+      assert.match<unknown>(warnings, [
+        [
+          'TAR_ENTRY_ERROR',
+          'directory changed between lstat and readdir',
+          { path: 'tree/victim', absolute: victim },
+        ],
+      ])
+    },
+  )
+
   each('a file that is a symlink at open: strict throws', async mode => {
     const { cwd, victim, over } = fileFixture()
     const t = tracked(over)
@@ -2371,6 +2415,186 @@ describe('a path that changes while the pack reads it', () => {
       `readdir ${resolve(files, 'dir')}`,
       `stat ${resolve(files, 'dir/x')}`,
     ])
+  })
+})
+
+describe('the bigint option', () => {
+  // `node:fs`, with no change. `seen` has the option of each call of
+  // `lstat`, `stat`, and `stat` of a handle. With `drop`, the
+  // functions with those names ignore the option.
+  const recorded = (drop: string[] = []) => {
+    const seen: unknown[] = []
+    const opt = (name: string, option: unknown) => {
+      seen.push(option)
+      return drop.includes(name) ? undefined : (option as undefined)
+    }
+    const over: Over = {
+      async: {
+        lstat: (async (p: string, option?: unknown) =>
+          nodeFsPromises.lstat(
+            p,
+            opt('lstat', option),
+          )) as CreateFS['lstat'],
+        stat: (async (p: string, option?: unknown) =>
+          nodeFsPromises.stat(p, opt('stat', option))) as CreateFS['stat'],
+        open: async (p, flags, mode) => {
+          const handle = await nodeFsPromises.open(p, flags, mode)
+          const wrapped: CreateFileHandle = {
+            read: (...a) => handle.read(...a),
+            write: (...a) => handle.write(...a),
+            close: () => handle.close(),
+            stat: (async (option?: unknown) =>
+              handle.stat(
+                opt('fstat', option),
+              )) as CreateFileHandle['stat'],
+          }
+          return wrapped
+        },
+      },
+      sync: {
+        lstatSync: ((p: string, option?: unknown) =>
+          nodeFs.lstatSync(
+            p,
+            opt('lstat', option),
+          )) as CreateFSSync['lstatSync'],
+        statSync: ((p: string, option?: unknown) =>
+          nodeFs.statSync(
+            p,
+            opt('stat', option),
+          )) as CreateFSSync['statSync'],
+        fstatSync: ((fd: number, option?: unknown) =>
+          nodeFs.fstatSync(
+            fd,
+            opt('fstat', option),
+          )) as CreateFSSync['fstatSync'],
+      },
+    }
+    return { seen, over }
+  }
+  const fields = (data: Buffer) =>
+    read(data).map(({ entry: e, body }) => [
+      e.type,
+      e.path,
+      e.linkpath,
+      e.size,
+      e.mode,
+      e.uid,
+      e.gid,
+      e.mtime,
+      e.dev,
+      e.ino,
+      e.nlink,
+      body,
+    ])
+  // One `mtime` for each entry: a time of a stat with the option can
+  // be 1 ms less than the time of a stat without it.
+  const mtime = new Date('2020-01-01T00:00:00Z')
+  const tree = () => {
+    const cwd = testdir({ d: { a: 'aaa', b: 'bbb', empty: '' } })
+    nodeFs.linkSync(`${cwd}/d/a`, `${cwd}/d/link`)
+    return cwd
+  }
+
+  for (const follow of [false, true]) {
+    each(`each stat call has the option, follow=${follow}`, async mode => {
+      const cwd = tree()
+      const plain = recorded()
+      const one = await mode.run({ cwd, follow, mtime }, ['d'], plain.over)
+      assert.deepEqual(new Set(plain.seen), new Set([undefined]))
+
+      const big = recorded()
+      const two = await mode.run(
+        { cwd, follow, mtime, bigint: true },
+        ['d'],
+        big.over,
+      )
+      assert.deepEqual(new Set(big.seen), new Set([{ bigint: true }]))
+      // The exact values need no added call.
+      assert.equal(big.seen.length, plain.seen.length)
+      assert.deepEqual(fields(two), fields(one))
+      assert.deepEqual(
+        fields(two).map(f => [f[0], f[1], f[2]]),
+        [
+          ['Directory', 'd/', undefined],
+          ['File', 'd/a', undefined],
+          ['File', 'd/b', undefined],
+          ['File', 'd/empty', undefined],
+          ['Link', 'd/link', 'd/a'],
+        ],
+      )
+    })
+  }
+
+  each('a filter gets a stat with numbers', async mode => {
+    const cwd = tree()
+    const stats: [string, CreateStats][] = []
+    const filter = (path: string, stat: unknown) => {
+      stats.push([path, stat as CreateStats])
+      return true
+    }
+    await mode.run({ cwd, filter, bigint: true }, ['d/a', 'd'], undefined)
+    const real = nodeFs.lstatSync(`${cwd}/d/a`)
+    // A time of a stat with the option can be 1 ms less than the time
+    // of a stat without it.
+    const exact = nodeFs.lstatSync(`${cwd}/d/a`, { bigint: true })
+    const [[path, file], [, dir]] = stats as [
+      [string, CreateStats],
+      [string, CreateStats],
+    ]
+    assert.equal(path, 'd/a')
+    assert.deepEqual(
+      [file.isFile(), file.isDirectory(), file.isSymbolicLink()],
+      [true, false, false],
+    )
+    assert.equal(dir.isDirectory(), true)
+    for (const key of [
+      'dev',
+      'ino',
+      'nlink',
+      'mode',
+      'uid',
+      'gid',
+      'size',
+    ] as const) {
+      assert.equal(file[key], real[key], key)
+    }
+    assert.deepEqual(file.mtime, exact.mtime)
+    assert.deepEqual(file.ctime, exact.ctime)
+    assert.equal(file.atime instanceof Date, true)
+  })
+
+  // The pack then has numbers, or numbers and `bigint` values. It
+  // compares them as numbers.
+  for (const drop of [['lstat', 'stat', 'fstat'], ['fstat'], ['lstat']]) {
+    each(`functions that ignore the option: ${drop}`, async mode => {
+      const cwd = tree()
+      const { warnings, onwarn } = warner()
+      const { over } = recorded(drop)
+      const data = await mode.run(
+        { cwd, onwarn, mtime, bigint: true },
+        ['d'],
+        over,
+      )
+      assert.deepEqual(
+        fields(data),
+        fields(await mode.run({ cwd, mtime }, ['d'], recorded().over)),
+      )
+      assert.deepEqual(warnings, [])
+    })
+  }
+
+  test('the default is true with the platform win32', () => {
+    assert.deepEqual(new CorePack({ platform: 'win32' }).big, {
+      bigint: true,
+    })
+    assert.equal(new CorePack({}).big, undefined)
+    assert.equal(
+      new CorePack({ platform: 'win32', bigint: false }).big,
+      undefined,
+    )
+    assert.deepEqual(new CorePackSync({ bigint: true }).big, {
+      bigint: true,
+    })
   })
 })
 

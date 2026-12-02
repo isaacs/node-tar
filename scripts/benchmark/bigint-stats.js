@@ -1,26 +1,25 @@
 #!/usr/bin/env node
-// Measure the cost of the `bigint` option on each stat call of
-// `create()`.
+// Measure the cost of the `bigint` option of `create()`.
 //
 // Usage: node scripts/benchmark/bigint-stats.js [--rounds=N]
 //
 // Part 1 times the stat calls of Node.js alone, with and without the
-// option. Part 2 times `create()` with four file systems:
+// option. Part 2 times `create()` in these cases:
 //
-// - numbers: `node:fs`. The stats have numbers. On NTFS, most `ino`
-//   numbers are not safe integers, so `create()` adds calls with the
-//   option for each file.
-// - wrapped: `node:fs` behind the wrapper functions that the next two
-//   use, with no change. The ratios compare with this one, so that
-//   they do not show the cost of the wrappers.
-// - lossy: `node:fs`, with `ino` numbers that are not safe integers.
-//   This is a model of NTFS for a system that has exact numbers.
-// - bigint: each stat call has the option. The result becomes a stat
-//   with numbers, and `create()` adds no call. This is a model of a
-//   `create()` that always uses the option.
+// - numbers: `bigint: false`. On NTFS, most `ino` numbers are not
+//   safe integers, so `create()` adds calls for each file.
+// - bigint: `bigint: true`.
+// - numbers, filter and bigint, filter: the same, with a `filter`.
+//   With the option, `create()` makes a stat with numbers for it.
+// - wrapped: `bigint: false`, and `node:fs` behind the wrapper
+//   functions that the next case uses, with no change.
+// - lossy: `bigint: false`, with `ino` numbers that are not safe
+//   integers. This is a model of NTFS for a system that has exact
+//   numbers.
 //
-// Each round runs each file system one time, so that system noise
-// affects all of them equally. The report shows the median time.
+// Each round runs each case one time, so that system noise affects
+// all of them equally. The report shows the median time, and the
+// ratio to the case that it compares with.
 
 import {
   closeSync,
@@ -77,25 +76,6 @@ const walk = dir => {
 walk(fixture)
 
 const BIG = { bigint: true }
-// Keep the low 53 bits, so that the number is a safe integer. One
-// object always gives the same number.
-const MASK = (1n << 53n) - 1n
-// The stat with numbers that `create()` uses, from a `bigint` stat.
-const toNumbers = b => ({
-  isFile: () => b.isFile(),
-  isDirectory: () => b.isDirectory(),
-  isSymbolicLink: () => b.isSymbolicLink(),
-  dev: Number(b.dev & MASK),
-  ino: Number(b.ino & MASK),
-  nlink: Number(b.nlink),
-  mode: Number(b.mode),
-  uid: Number(b.uid),
-  gid: Number(b.gid),
-  size: Number(b.size),
-  mtime: b.mtime,
-  atime: b.atime,
-  ctime: b.ctime,
-})
 // An `ino` number that is not a safe integer. One object always gives
 // the same number.
 const toLossy = stat => {
@@ -104,9 +84,9 @@ const toLossy = stat => {
 }
 
 // A file system that gives `change(stat)` for each stat call with no
-// option. `big` is true if the call to Node.js has the option.
-const over = (change, big) => {
-  const opt = big ? BIG : undefined
+// option.
+const over = change => {
+  const opt = undefined
   const one = (stat, option) => (option ? stat : change(stat))
   return {
     async: {
@@ -137,11 +117,21 @@ const over = (change, big) => {
     },
   }
 }
+const plain = { async: undefined, sync: undefined }
+const filter = () => true
+// The file system and the options of each case, and the case that it
+// compares with.
 const systems = {
-  numbers: { async: undefined, sync: undefined },
-  wrapped: over(stat => stat, false),
-  lossy: over(toLossy, false),
-  bigint: over(toNumbers, true),
+  numbers: { fs: plain, opt: { bigint: false } },
+  bigint: { fs: plain, opt: { bigint: true }, base: 'numbers' },
+  'numbers, filter': { fs: plain, opt: { bigint: false, filter } },
+  'bigint, filter': {
+    fs: plain,
+    opt: { bigint: true, filter },
+    base: 'numbers, filter',
+  },
+  wrapped: { fs: over(stat => stat), opt: { bigint: false } },
+  lossy: { fs: over(toLossy), opt: { bigint: false }, base: 'wrapped' },
 }
 
 const median = list => {
@@ -160,9 +150,6 @@ const calls = {
   'lstatSync, bigint': () => {
     for (const p of paths) lstatSync(p, BIG)
   },
-  'lstatSync, bigint, to numbers': () => {
-    for (const p of paths) toNumbers(lstatSync(p, BIG))
-  },
   fstatSync: () => {
     for (let i = 0; i < paths.length; i++) fstatSync(fd)
   },
@@ -174,9 +161,6 @@ const calls = {
   },
   'lstat, bigint': async () => {
     for (const p of paths) await nodeFsPromises.lstat(p, BIG)
-  },
-  'lstat, bigint, to numbers': async () => {
-    for (const p of paths) toNumbers(await nodeFsPromises.lstat(p, BIG))
   },
 }
 const callTimes = Object.fromEntries(
@@ -208,14 +192,17 @@ console.table(
   })),
 )
 
-// Part 2: `create()` with each file system.
+// Part 2: `create()` in each case.
 const cases = {
-  'create async': (fs, out) =>
-    create({ cwd: fixture, file: `${out}/a.tar`, fs: fs.async }, ['tree']),
-  'create sync': (fs, out) =>
-    createSync({ cwd: fixture, file: `${out}/a.tar`, fs: fs.sync }, [
+  'create async': ({ fs, opt }, out) =>
+    create({ ...opt, cwd: fixture, file: `${out}/a.tar`, fs: fs.async }, [
       'tree',
     ]),
+  'create sync': ({ fs, opt }, out) =>
+    createSync(
+      { ...opt, cwd: fixture, file: `${out}/a.tar`, fs: fs.sync },
+      ['tree'],
+    ),
 }
 const rows = []
 for (const [caseName, fn] of Object.entries(cases)) {
@@ -237,15 +224,15 @@ for (const [caseName, fn] of Object.entries(cases)) {
       }
     }
   }
-  const wrapped = median(times.wrapped)
-  const row = { case: caseName }
   for (const name of names) {
     const t = median(times[name])
-    row[`${name} ms`] = t.toFixed(1)
-    if (name === 'lossy' || name === 'bigint') {
-      row[`${name} ratio`] = (t / wrapped).toFixed(3)
-    }
+    const { base } = systems[name]
+    rows.push({
+      case: `${caseName}: ${name}`,
+      ms: t.toFixed(1),
+      ratio: base ? (t / median(times[base])).toFixed(3) : '',
+      to: base ?? '',
+    })
   }
-  rows.push(row)
 }
 console.table(rows)
