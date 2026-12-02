@@ -286,13 +286,15 @@ test('the new file keeps the permission bits of the archive', async () => {
       await core.delete({ file: archive, fs, filter: () => false })
     }
     assert.deepEqual(chmods, [bits])
+    if (!isWindows) {
+      assert.equal(nodeFs.statSync(archive).mode & 0o777, bits)
+    }
+    // Only root can read a file that has no permission bits.
+    nodeFs.chmodSync(archive, 0o600)
     assert.equal(
       nodeFs.readFileSync(archive).includes(Buffer.from('keep')),
       true,
     )
-    if (!isWindows) {
-      assert.equal(nodeFs.statSync(archive).mode & 0o777, bits)
-    }
   }
   for (const bits of [0, 0o666]) {
     await keepBits(bits, false)
