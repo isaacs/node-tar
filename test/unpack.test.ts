@@ -10,6 +10,9 @@ import { ReadEntry, ReadEntrySync } from '../src/read-entry.js'
 import { Pax } from '../src/pax.js'
 import { makeTar } from './fixtures/make-tar.js'
 import {
+  cat,
+  ent,
+  EOA,
   extract,
   extractSync,
   fsPath,
@@ -3171,4 +3174,31 @@ test('a symlink waits for the entry that makes its target', async () => {
   })
   assert.deepEqual(warnings, [])
   assert.equal(nodeFs.readFileSync(cwd + '/a/dir/x', 'utf8'), 'x')
+})
+
+// With preservePaths, a path can name the extraction directory, or a
+// path in it, in more than one form.
+test('each form of one path is one reserved path', async () => {
+  const cwd = testdir({})
+  const mtime = new Date(1e12)
+  const bad: string[] = []
+  for (const [dir, kid] of [
+    [cwd + '/', 'A/'],
+    [`../${basename(cwd)}/`, 'A/'],
+    [cwd + '/d/', 'd/A/'],
+    ['d/', `../${basename(cwd)}/d/B/`],
+  ] as const) {
+    const input = cat(
+      ent({ path: dir, type: 'Directory', mode: 0o755, mtime }),
+      ent({ path: kid, type: 'Directory', mode: 0o755 }),
+      EOA,
+    )
+    const opt = { cwd, preservePaths: true }
+    const { warnings, calls } = await runExtract('async', opt, input, {})
+    assert.deepEqual(warnings, [])
+    // The work on the first entry ends with lutimes.
+    const ops = calls.map(c => c[0])
+    bad.push(ops.indexOf('lutimes') > ops.lastIndexOf('lstat') ? dir : '')
+  }
+  assert.deepEqual(bad, ['', '', '', ''])
 })

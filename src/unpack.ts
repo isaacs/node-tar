@@ -391,17 +391,23 @@ export class UnpackBase<
    * A link also reserves its target, so that an entry that makes the
    * target, and an entry that goes through the link, do not run at
    * the same time as the link.
+   *
+   * Each path is absolute, so that each form of a path, relative or
+   * absolute, with `..` or not, is the same reserved path.
    */
   reservedPaths(entry: E): string[] {
     const { path, linkpath } = entry
-    if (!linkpath) return [path]
+    const { cwd } = this
+    const absolute = this.resolve(cwd, path)
+    if (!linkpath) return [absolute]
     // The target of a symlink is relative to the directory of the
     // link. The target of a hard link is relative to the cwd.
     return [
-      path,
-      entry.type === 'SymbolicLink' && !isAbsolute(linkpath) ?
-        join(dirname(path), linkpath)
-      : linkpath,
+      absolute,
+      this.resolve(
+        entry.type === 'SymbolicLink' ? this.dirname(absolute) : cwd,
+        linkpath,
+      ),
     ]
   }
 

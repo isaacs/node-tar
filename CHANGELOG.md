@@ -22,6 +22,9 @@
   path at the same time, and one of them failed.
 - Extract an entry for the extraction directory, such as `./`,
   before the extraction of each entry after it starts.
+- With `preservePaths`, two entries that name one path in different
+  forms, such as an absolute path and a relative path, do not run
+  at the same time.
 
 ## 8.0
 
