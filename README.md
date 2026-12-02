@@ -268,7 +268,7 @@ has the signature of the function of the same name in
 | `ExtractFS` | `extract()`                                                     | `open`, `stat`, `lstat`, `mkdir`, `chmod`, `chown`, `lchown`, `utimes`, `lutimes`, `rmdir`, `unlink`, `rename`, `link`, `symlink`. The handle has `write`, `utimes`, `chown`, and `close`. `constants` is optional. |
 | `CreateFS`  | `create()`                                                      | `open`, `lstat`, `stat`, `readdir`, `readlink`. The handle has `read`, `write`, `stat`, and `close`. `lstat`, `stat`, and `stat` of the handle can get the option `{ bigint: true }`.                               |
 | `ReplaceFS` | `replace()`, `update()`                                         | The same as `CreateFS`. `open` gets the flags `'r+'`, `'w+'`, and `'r'`.                                                                                                                                            |
-| `DeleteFS`  | `delete()`                                                      | `TarFS` and `CreateFS`, and `rename` and `unlink`.                                                                                                                                                                  |
+| `DeleteFS`  | `delete()`                                                      | `TarFS` and `CreateFS`, and `rename` and `unlink`. `chmod` is optional.                                                                                                                                             |
 
 The sync types are `TarFSSync`, `ExtractFSSync`, `CreateFSSync`,
 `ReplaceFSSync`, and `DeleteFSSync`. They have the functions of `node:fs` that work on a
@@ -1109,6 +1109,9 @@ Notes:
   with the same path.
 - The new file has the compression of the archive, with the default
   options of the codec, and the permission bits of the archive.
+  With a custom `fs` that has no `chmod`, the bits can differ: `open`
+  removes the bits of the process umask, and an archive with no bits
+  gets the default mode.
 - The disk must have space for the two files until the rename. A
   hard link to the old archive file keeps the old content.
 

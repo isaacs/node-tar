@@ -89,7 +89,7 @@ const del = async (
     )
     // `create` treats 0 as the default mode, and `open` applies the
     // umask. The new file keeps the bits of the archive.
-    await fs.chmod(tmp, bits)
+    await fs.chmod?.(tmp, bits)
     report?.(opt)
     await fs.rename(tmp, file)
   } catch (er) {
@@ -138,7 +138,7 @@ export const deleteSync = (
     )
     // `create` treats 0 as the default mode, and `open` applies the
     // umask. The new file keeps the bits of the archive.
-    fs.chmodSync(tmp, bits)
+    fs.chmodSync?.(tmp, bits)
     report?.(opt)
     fs.renameSync(tmp, file)
   } catch (er) {

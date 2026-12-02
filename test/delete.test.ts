@@ -301,3 +301,23 @@ test('the new file keeps the permission bits of the archive', async () => {
     await keepBits(bits, true)
   }
 })
+
+test('a file system with no chmod', async () => {
+  const data = Buffer.from(
+    cat(file('keep.txt', 'keep'), file('drop.txt', 'drop'), EOA),
+  )
+  for (const sync of [false, true]) {
+    const dir = testdir({ 'old.tar': data })
+    const archive = resolve(dir, 'old.tar')
+    if (sync) {
+      const fsSync = { ...nodeFs, chmodSync: undefined }
+      coreDeleteSync({ file: archive, fs: fsSync }, ['drop.txt'])
+    } else {
+      const fs = { ...nodeFsPromises, chmod: undefined }
+      await core.delete({ file: archive, fs }, ['drop.txt'])
+    }
+    const got = nodeFs.readFileSync(archive)
+    assert.equal(got.includes(Buffer.from('keep')), true)
+    assert.equal(got.includes(Buffer.from('drop')), false)
+  }
+})

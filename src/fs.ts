@@ -267,14 +267,24 @@ export type ReplaceFSSync = CreateFSSync
 
 /**
  * The subset of `node:fs/promises` that `delete` uses: the functions
- * that read and write an archive file, `stat`, `chmod`, `rename`,
- * and `unlink`.
+ * that read and write an archive file, `stat`, `rename`, `unlink`,
+ * and `chmod`.
+ *
+ * `chmod` is optional. Without it, the permission bits of the new
+ * file can differ from the bits of the archive: `open` removes the
+ * bits of the process umask, and an archive with no bits gets the
+ * default mode.
  */
 export type DeleteFS = TarFS &
   CreateFS &
-  Pick<ExtractFS, 'chmod' | 'rename' | 'unlink'>
+  Pick<ExtractFS, 'rename' | 'unlink'> &
+  Partial<Pick<ExtractFS, 'chmod'>>
 
-/** The subset of `node:fs` that `deleteSync` uses. */
+/**
+ * The subset of `node:fs` that `deleteSync` uses. `chmodSync` is
+ * optional, as `chmod` is in `DeleteFS`.
+ */
 export type DeleteFSSync = TarFSSync &
   CreateFSSync &
-  Pick<ExtractFSSync, 'chmodSync' | 'renameSync' | 'unlinkSync'>
+  Pick<ExtractFSSync, 'renameSync' | 'unlinkSync'> &
+  Partial<Pick<ExtractFSSync, 'chmodSync'>>
