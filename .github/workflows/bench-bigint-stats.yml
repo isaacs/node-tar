@@ -39,8 +39,16 @@ jobs:
         with:
           node-version: 24.x
 
+      # The Windows runner cannot build the node-bzip2 addon. esbuild
+      # needs its own script.
       - name: Install dependencies
-        run: npm install
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            npm install --ignore-scripts
+            npm rebuild esbuild
+          else
+            npm install
+          fi
 
       - name: Build
         run: npm run prepare
