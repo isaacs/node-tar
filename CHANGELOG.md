@@ -1,5 +1,20 @@
 # Changelog
 
+## 8.1
+
+- Add the `bigint` option of `create()`, `replace()`, `update()`, and
+  `Pack`: each stat call has the option `{ bigint: true }`, so the
+  `dev` and `ino` of each path are exact, with no added call. The
+  default is true on Windows, where most `ino` numbers are not safe
+  integers, and false on other systems.
+- On Windows, this default changes what a custom `fs` and a `filter`
+  get. `lstat`, `stat`, and `stat` of the handle of a `CreateFS` get
+  the option, and `lstat` and `stat` must give all the fields of
+  `CreateBigIntStats`, or ignore the option. A `filter` gets a stat
+  with numbers that is not the object of the file system. A time can
+  be 1 ms less than before. Set `bigint: false` for the behavior of
+  8.0.
+
 ## 8.0
 
 A new API. See "Migration from version 7" in the README.
@@ -73,14 +88,6 @@ A new API. See "Migration from version 7" in the README.
 
 ### New features
 
-- The `bigint` option of `create()`, `replace()`, `update()`, and
-  `Pack`: each stat call has the option `{ bigint: true }`, so the
-  `dev` and `ino` of each path are exact, with no added call. The
-  default is true on Windows, where most `ino` numbers are not safe
-  integers, and false on other systems. A `filter` then gets a stat
-  with numbers that is not the object of the file system. With the
-  option, `lstat` and `stat` of a `CreateFS` give
-  `CreateBigIntStats`.
 - `delete()` and `deleteSync()` remove entries from an archive file:
   the paths in a list, the entries that a `filter` accepts, or both.
   The archive keeps its compression.
