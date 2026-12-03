@@ -4,6 +4,7 @@ import type { ReplaceOptions, ReplaceOptionsSync } from './options.js'
 import type { PackInput, PackInputSync } from './pack.js'
 import type { EntryData } from './read-entry.js'
 import { replace, replaceSync } from './replace.js'
+import { stripDotSlash } from './strip-dot-slash.js'
 
 // Add a filter that refuses a path that is not newer than the entry
 // of the same path in the archive. The filter accepts each directory
@@ -16,6 +17,19 @@ const isNewer = (file: Date, archived: Date) => {
   const a = archived.getTime()
   const f = file.getTime()
   return (a % 1000 === 0 ? f - (f % 1000) : f) > a
+}
+
+/** The mtime stored for `path`, or for that path with one leading `./`. */
+export const cachedMtime = (
+  cache: Map<string, Date>,
+  path: string,
+): Date | undefined => {
+  const key = stripDotSlash(path)
+  return (
+    cache.get(path) ??
+    cache.get(key) ??
+    (key.charAt(0) === '/' ? undefined : cache.get('./' + key))
+  )
 }
 
 const newer = <
@@ -32,7 +46,7 @@ const newer = <
     filter: (path: string, entry: CreateStats | E) => {
       if (filter && !filter(path, entry)) return false
       if ('isDirectory' in entry && entry.isDirectory()) return true
-      const archived = mtimeCache.get(path)
+      const archived = cachedMtime(mtimeCache, path)
       return !archived || !entry.mtime || isNewer(entry.mtime, archived)
     },
   }

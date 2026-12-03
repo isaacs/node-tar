@@ -70,6 +70,22 @@ const paths = (data: Uint8Array) => content(data).map(entry => entry.path)
 
 for (const [name, del] of Object.entries(commands)) {
   describe(name, () => {
+    test('remove a name of 100 bytes', async () => {
+      const filename = 'n'.repeat(100)
+      const dir = testdir({ [filename]: 'x' })
+      const archive = resolve(dir, 'a.tar')
+      if (name === 'async') {
+        await tar.create({ cwd: dir, file: archive }, [filename])
+      } else {
+        tar.createSync({ cwd: dir, file: archive }, [filename])
+      }
+      assert.deepEqual(paths(nodeFs.readFileSync(archive)), [
+        './' + filename,
+      ])
+      await del({ file: archive }, [filename])
+      assert.deepEqual(paths(nodeFs.readFileSync(archive)), [])
+    })
+
     test('remove the listed paths', async () => {
       const dir = testdir({ 'old.tar': old() })
       const file = resolve(dir, 'old.tar')

@@ -763,6 +763,36 @@ describe('limit to specific files', () => {
     assert.deepEqual(fileList, fileListCopy)
   })
 
+  test('a ustar prefix of . is the same path', () => {
+    const name = 'n'.repeat(100)
+    const [filter, report] = filesFilter([name, 'dir'])
+    assert.equal(filter('./' + name, undefined), true)
+    assert.equal(filter(name, undefined), true)
+    assert.equal(filter('./dir/child', undefined), true)
+    const warnings: string[] = []
+    report({ onwarn: (_, message) => warnings.push(message) })
+    assert.deepEqual(warnings, [])
+
+    const [prefixed, reportPrefixed] = filesFilter(['./' + name, './dir/'])
+    assert.equal(prefixed(name, undefined), true)
+    assert.equal(prefixed('./' + name, undefined), true)
+    assert.equal(prefixed('dir/child', undefined), true)
+    const prefixedWarnings: string[] = []
+    reportPrefixed({
+      onwarn: (_, message) => prefixedWarnings.push(message),
+    })
+    assert.deepEqual(prefixedWarnings, [])
+
+    // `.//q` is a relative path. It is not the absolute path `/q`.
+    const [doubled] = filesFilter(['.//q'])
+    assert.equal(doubled('/q', undefined), false)
+    assert.equal(doubled('/q/child', undefined), false)
+    assert.equal(doubled('.//q', undefined), true)
+    const [absolute] = filesFilter(['/q'])
+    assert.equal(absolute('.//q', undefined), false)
+    assert.equal(absolute('/q', undefined), true)
+  })
+
   test('filesFilter', () => {
     const [filter] = filesFilter(['x', 'd/e/', '/abs/dir', '.'])
     const pass = (path: string) => filter(path, undefined)
