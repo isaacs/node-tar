@@ -42,6 +42,8 @@
 - A ustar header with an empty prefix and a byte that is not NUL
   near the end of the prefix field does not get a `/` before its
   path.
+- update: match a name stored with a ustar prefix of `.`
+- mtime: floor fractional times before 1970
 
 ## 8.0
 
