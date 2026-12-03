@@ -4,6 +4,7 @@ import zlib from 'node:zlib'
 import { assert, describe, test } from 'ubqtest'
 import type { CreateFileHandle } from '../src/fs.js'
 import { AppendScan } from '../src/replace.js'
+import { cachedMtime } from '../src/update.js'
 import {
   create,
   createSync,
@@ -654,6 +655,25 @@ describe('AppendScan', () => {
 })
 
 describe('update', () => {
+  test('the archived time of a ./ name is the same entry', () => {
+    const slash = new Date(1)
+    const doubled = new Date(2)
+    const bare = new Date(3)
+    const dotted = new Date(4)
+    const cache = new Map<string, Date>([
+      ['/q', slash],
+      ['.//q', doubled],
+      ['n', bare],
+      ['./m', dotted],
+    ])
+    assert.equal(cachedMtime(cache, '/q'), slash)
+    assert.equal(cachedMtime(new Map(), '/q'), undefined)
+    assert.equal(cachedMtime(cache, './/q'), doubled)
+    assert.equal(cachedMtime(cache, './n'), bare)
+    assert.equal(cachedMtime(cache, 'm'), dotted)
+    assert.equal(cachedMtime(cache, './m'), dotted)
+  })
+
   const old = new Date('1997-04-10T16:57:47.000Z')
   const future = new Date(Date.now() + 24 * 60 * 60 * 1000)
   // The file systems of the helpers give each file the same mtime.

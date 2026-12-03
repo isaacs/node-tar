@@ -5,7 +5,6 @@ import zlib from 'node:zlib'
 import { assert, describe, test, testdir } from 'ubqtest'
 import type { TarFileHandle, TarFS, TarFSSync } from '../src/fs.js'
 import type { ListOptions } from '../src/options.js'
-import { cachedMtime } from '../src/strip-dot-slash.js'
 import { filesFilter, list, listSync } from '../src/list.js'
 import { readFile, readFileSync } from '../src/read-file.js'
 import {
@@ -792,19 +791,6 @@ describe('limit to specific files', () => {
     const [absolute] = filesFilter(['/q'])
     assert.equal(absolute('.//q', undefined), false)
     assert.equal(absolute('/q', undefined), true)
-    const slash = new Date(1)
-    const doubledTime = new Date(2)
-    const dotName = new Date(3)
-    const cache = new Map<string, Date>([
-      ['/q', slash],
-      ['.//q', doubledTime],
-      ['./n', dotName],
-    ])
-    assert.equal(cachedMtime(cache, '/q'), slash)
-    assert.equal(cachedMtime(new Map(), '/q'), undefined)
-    assert.equal(cachedMtime(cache, './/q'), doubledTime)
-    assert.equal(cachedMtime(cache, 'n'), dotName)
-    assert.equal(cachedMtime(cache, './n'), dotName)
   })
 
   test('filesFilter', () => {
