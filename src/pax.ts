@@ -25,6 +25,7 @@ export class Pax implements HeaderData {
   path?: string
   size?: number
   mode?: number
+  sparse?: boolean
 
   global: boolean
 
@@ -43,6 +44,7 @@ export class Pax implements HeaderData {
     this.nlink = obj.nlink
     this.path = obj.path
     this.size = obj.size
+    this.sparse = obj.sparse
     this.uid = obj.uid
     this.uname = obj.uname
   }
@@ -151,7 +153,8 @@ const merge = (a: HeaderData, b?: HeaderData) =>
 // is not valid is an error, because the records after it can set the
 // size or the name of the entry.
 const parseKV = (buf: Uint8Array) => {
-  const set: Record<string, string | number | Date> = Object.create(null)
+  const set: Record<string, string | number | Date | boolean> =
+    Object.create(null)
   let pos = 0
   while (pos < buf.length && buf[pos] !== 0) {
     let sp = pos
@@ -179,7 +182,7 @@ const parseKV = (buf: Uint8Array) => {
 }
 
 const parseKVLine = (
-  set: Record<string, string | number | Date>,
+  set: Record<string, string | number | Date | boolean>,
   line: string,
 ) => {
   const kv = line.split('=')
@@ -191,6 +194,10 @@ const parseKVLine = (
   }
 
   const k = r.replace(/^SCHILY\.(dev|ino|nlink)/, '$1')
+
+  // Each version of the GNU sparse format in PAX headers has a field
+  // with this prefix.
+  if (k.startsWith('GNU.sparse.')) set.sparse = true
 
   // The value ends at the first NUL.
   const joined = kv.join('=')

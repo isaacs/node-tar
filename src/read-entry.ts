@@ -3,6 +3,13 @@ import type { Pax } from './pax.js'
 import type { EntryTypeName } from './types.js'
 import { concat } from './concat.js'
 
+// The types that can be a sparse file with GNU sparse PAX fields.
+const fileTypes = new Set<EntryTypeName>([
+  'File',
+  'OldFile',
+  'ContiguousFile',
+])
+
 // The types that are an object of the file system.
 const fsTypes = new Set<EntryTypeName>([
   'File',
@@ -15,6 +22,7 @@ const fsTypes = new Set<EntryTypeName>([
   'FIFO',
   'ContiguousFile',
   'GNUDumpDir',
+  'SparseFile',
 ])
 
 const winPath = (path: string) => path.replaceAll('\\', '/')
@@ -76,7 +84,12 @@ export class EntryData {
     this.header = header
     this.extended = ex
     this.globalExtended = gex
-    this.type = header.type
+    // The body of a sparse file is not its content, in each GNU
+    // sparse format.
+    this.type =
+      header.sparse && fileTypes.has(header.type) ?
+        'SparseFile'
+      : header.type
     this.ignore = !fsTypes.has(this.type)
     this.path = win32 ? winPath(header.path) : header.path
     this.mode = header.mode && header.mode & 0o7777

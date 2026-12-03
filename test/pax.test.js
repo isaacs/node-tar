@@ -19,6 +19,7 @@ const pax = fields =>
     nlink: undefined,
     path: undefined,
     size: undefined,
+    sparse: undefined,
     uid: undefined,
     uname: undefined,
     ...fields,
@@ -266,4 +267,12 @@ test('encode a pax with no path', () => {
     'PaxHeader/',
   )
   assert.equal(buf.subarray(512, 525).toString(), '13 uid=24561\n')
+})
+
+test('a GNU sparse field', () => {
+  assert.deepEqual(
+    Pax.parse('22 GNU.sparse.major=1\n'),
+    pax({ sparse: true }),
+  )
+  assert.deepEqual(Pax.parse('15 GNU.other=1\n'), pax({}))
 })

@@ -1838,6 +1838,25 @@ describe('entries of another archive', () => {
     ])
   })
 
+  each('a sparse entry of another archive is not added', async mode => {
+    const { warnings, onwarn } = warner()
+    const data = await mode.repack(
+      { onwarn },
+      cat(
+        ent({ path: 'old', type: 'SparseFile' }, 'packed'),
+        pax([['GNU.sparse.major', '1']]),
+        file('new', 'packed'),
+        file('f', 'f'),
+        EOA,
+      ),
+    )
+    assert.match(read(data), [{ entry: { path: 'f' }, body: 'f' }])
+    assert.match<unknown>(warnings, [
+      ['TAR_ENTRY_UNSUPPORTED', 'unsupported entry type', any.object],
+      ['TAR_ENTRY_UNSUPPORTED', 'unsupported entry type', any.object],
+    ])
+  })
+
   each('a body of whole blocks has no padding', async mode => {
     const data = await mode.repack(
       {},

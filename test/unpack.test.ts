@@ -19,6 +19,7 @@ import {
   hookFs,
   isWindows,
   linkTarget,
+  pax,
   resolve,
   rootOf,
   runExtract,
@@ -404,6 +405,35 @@ describe('symlink in dir path', () => {
       assert(isSymlink(cwd + '/d/i/r/symlink'), 'got symlink')
       assert.throws(() => nodeFs.statSync(cwd + '/d/i/r/symlink/x'), Error)
       checkSymlinkError(warnings, cwd)
+    })
+  }
+})
+
+describe('sparse files are not extracted', () => {
+  const data = cat(
+    ent({ path: 'old', type: 'SparseFile' }, 'packed'),
+    pax([['GNU.sparse.major', '1']]),
+    ent({ path: 'GNUSparseFile.0/new', type: 'File' }, 'packed'),
+    ent({ path: 'f', type: 'File' }, 'f'),
+    EOA,
+  )
+  for (const mode of modes) {
+    test(mode, async () => {
+      const cwd = testdir({})
+      const { warnings } = await runExtract(mode, { cwd }, data)
+      assert.deepEqual(nodeFs.readdirSync(cwd), ['f'])
+      assert.match<unknown>(warnings, [
+        [
+          'TAR_ENTRY_UNSUPPORTED',
+          'unsupported entry type: SparseFile',
+          { entry: { path: 'old', unsupported: true } },
+        ],
+        [
+          'TAR_ENTRY_UNSUPPORTED',
+          'unsupported entry type: SparseFile',
+          { entry: { path: 'GNUSparseFile.0/new', unsupported: true } },
+        ],
+      ])
     })
   }
 })

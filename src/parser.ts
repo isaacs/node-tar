@@ -57,6 +57,15 @@ const noBodyTypes = new Set<EntryTypeName>([
   'TapeVolumeHeader',
 ])
 
+// True if each of the `count` extents at `off` has an offset and a
+// length. An extent is two fields of 12 bytes.
+const extentsUsed = (buf: Uint8Array, off: number, count: number) => {
+  for (let i = 0; i < count; i++) {
+    if (!buf[off + i * 24] || !buf[off + i * 24 + 12]) return false
+  }
+  return true
+}
+
 // The text up to the first NUL.
 const cstring = (buf: Uint8Array) => {
   const nul = buf.indexOf(0)
@@ -115,6 +124,9 @@ export class Parser<E extends EntryData = EntryData> {
   #longPath?: string
   #longLinkpath?: string
   #gex?: Pax
+  // The PAX fields of a GNU sparse header, while the parser reads
+  // the extension blocks between that header and its body.
+  #sparse?: { ex?: Pax }
   #ended: boolean = false
   #sawValid?: boolean
   // The body that the parser skips is the body of a refused header.
@@ -307,6 +319,15 @@ export class Parser<E extends EntryData = EntryData> {
       this.#entryEnd = false
       return ENTRY_END
     }
+    if (this.#sparse) {
+      this.#sparse = undefined
+      this.warn(
+        'TAR_BAD_ARCHIVE',
+        'Truncated input (in the extension blocks of a GNU sparse header)',
+        { header: this.#header },
+      )
+      return undefined
+    }
     if (this.#done === 0) {
       this.#done = 1
       if (state === BEGIN || this.#sawValid === false) {
@@ -321,6 +342,25 @@ export class Parser<E extends EntryData = EntryData> {
   #consumeHeader(buf: Uint8Array, off: number): ParseEvent<E> | undefined {
     this.offset += 512
     if (this.#sawValid === undefined) this.#sawValid = false
+    const sparse = this.#sparse
+    if (sparse) {
+      // An extension block of a GNU sparse header: 21 extents, and a
+      // byte that says if one more block follows. GNU tar reads the
+      // next block only if this block uses each extent. bsdtar and
+      // Python do not check that.
+      const header = this.#header as Header
+      if (!buf[off + 504]) {
+        this.#sparse = undefined
+        return this.#startEntry(header, sparse.ex)
+      }
+      if (!extentsUsed(buf, off, 21)) {
+        this.#abort(
+          'GNU sparse extension block with an unused extent',
+          header,
+        )
+      }
+      return
+    }
     // A PAX header and a GNU long name do not give the same field.
     // The header does not use these values if it is a PAX or GNU
     // header itself.
@@ -388,8 +428,30 @@ export class Parser<E extends EntryData = EntryData> {
     ) {
       this.#abort('entry with a body and a directory name', header)
     }
+    // Extension blocks come between a GNU sparse header (type `S`)
+    // and its body if byte 482 is not 0. GNU tar, bsdtar, and Python
+    // all read them only if the header has the GNU magic and uses
+    // each of its 4 extents. bsdtar also reads them after a header
+    // of a different type that has the GNU magic and an extent.
+    let extended = false
+    if (buf[off + 482]) {
+      const gnu = magic === 'ustar  \0'
+      if (type === 'SparseFile') {
+        if (!gnu || !extentsUsed(buf, off + 386, 4)) {
+          this.#abort(
+            'GNU sparse extension without the GNU magic and 4 extents',
+            header,
+          )
+        }
+        extended = true
+      } else if (gnu && buf[off + 386]) {
+        this.#abort(`GNU sparse extension in a ${type} header`, header)
+      }
+    }
     // Other tar programs do not use the name of a meta entry.
     if (!header.path && !meta) {
+      // The extension blocks are not part of the size.
+      if (extended) this.#abort('path is required', header)
       this.#refuse(header, 'path is required', true)
       return
     }
@@ -434,6 +496,17 @@ export class Parser<E extends EntryData = EntryData> {
       return
     }
 
+    if (extended) {
+      this.#sparse = { ex }
+      return
+    }
+    return this.#startEntry(header, ex)
+  }
+
+  // Give the entry event of a header that is not a meta entry, and
+  // start its body.
+  #startEntry(header: Header, ex?: Pax): ParseEvent<E> {
+    const size = header.size as number
     this.#ex = this.#longPath = this.#longLinkpath = undefined
     const entry = this.#create(header, ex, this.#gex)
     if (

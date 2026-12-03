@@ -1673,3 +1673,206 @@ describe('maxMetaEntrySize', () => {
     )
   })
 })
+
+describe('GNU sparse entries', () => {
+  const oct = (n: number) => n.toString(8).padStart(11, '0') + '\0'
+  // `used` extents, each with an offset and a length.
+  const extents = (used: number) =>
+    Buffer.from(
+      Array.from({ length: used }, (_, i) => oct(i * 512) + oct(512)).join(
+        '',
+      ),
+    )
+  // A header with `used` extents. `flag` is the byte that says that
+  // extension blocks follow.
+  const sparseHdr = ({
+    type = 'SparseFile',
+    gnu = true,
+    used = 4,
+    flag = 1,
+    ...h
+  }: HeaderData & { gnu?: boolean; used?: number; flag?: number }) => {
+    const b = hdr({ path: 'sp', type, ...h })
+    if (gnu) b.set(Buffer.from('ustar  \0'), 257)
+    b.set(extents(used), 386)
+    b[482] = flag
+    b.fill(0x20, 148, 156)
+    let sum = 0
+    for (const c of b) sum += c
+    b.set(Buffer.from(sum.toString(8).padStart(6, '0') + '\0 '), 148)
+    return b
+  }
+  const ext = (used: number, more: boolean) => {
+    const b = new Uint8Array(512)
+    b.set(extents(used))
+    b[504] = more ? 1 : 0
+    return b
+  }
+  // The last block of the body is a valid header.
+  const body = cat(Buffer.from('a'.repeat(512)), file('hidden'))
+  const rest = cat(body, file('last'), EOA)
+
+  for (const size of [100, 512, 10000]) {
+    test(`one extension block, in chunks of ${size} bytes`, () => {
+      const data = cat(
+        file('first'),
+        sparseHdr({ size: 1024 }),
+        ext(1, false),
+        rest,
+      )
+      const { found, warnings, parser } = parse(chunked(data, size))
+      assert.deepEqual(warnings, [])
+      assert.deepEqual(
+        found.map(f => [f.entry.path, f.entry.type, f.body.length]),
+        [
+          ['first', 'File', 0],
+          ['sp', 'SparseFile', 1024],
+          ['last', 'File', 0],
+        ],
+      )
+      assert.equal(parser.position, data.length - 1024)
+    })
+  }
+
+  test('the place of the body is after the extension blocks', () => {
+    const p = new Parser()
+    p.push(cat(sparseHdr({ size: 1024 }), ext(1, false), rest))
+    assert.equal(p.next()?.type, 'entry')
+    assert.equal(p.offset, 1024)
+  })
+
+  test('a chain of extension blocks', () => {
+    const { paths, warnings } = parse([
+      sparseHdr({ size: 1024 }),
+      ext(21, true),
+      ext(21, true),
+      ext(0, false),
+      rest,
+    ])
+    assert.deepEqual(warnings, [])
+    assert.deepEqual(paths, ['sp', 'last'])
+  })
+
+  test('no extension block', () => {
+    const { paths, warnings } = parse([
+      sparseHdr({ size: 1024, flag: 0, used: 1 }),
+      rest,
+    ])
+    assert.deepEqual(warnings, [])
+    assert.deepEqual(paths, ['sp', 'last'])
+  })
+
+  test('the PAX fields and the filter apply to the entry', () => {
+    const data = cat(
+      pax([['path', 'renamed']]),
+      sparseHdr({ size: 1024 }),
+      ext(1, false),
+      rest,
+    )
+    assert.deepEqual(parse([data]).paths, ['renamed', 'last'])
+    const seen: string[] = []
+    const { paths, ignored } = parse([data], {
+      filter: path => (seen.push(path), path !== 'renamed'),
+    })
+    assert.deepEqual(seen, ['renamed', 'last'])
+    assert.deepEqual(paths, ['last'])
+    assert.deepEqual(
+      ignored.map(e => e.path),
+      ['renamed'],
+    )
+  })
+
+  test('a file with a GNU sparse PAX field is a sparse entry', () => {
+    const { found } = parse([
+      pax([['GNU.sparse.major', '1']]),
+      file('GNUSparseFile.0/a', 'map'),
+      file('b', 'b'),
+      pax([['GNU.sparse.map', '0,1']], true),
+      file('c', 'c'),
+      hdr({ path: 'd', type: 'Directory' }),
+      EOA,
+    ])
+    assert.deepEqual(
+      found.map(f => [f.entry.path, f.entry.type, f.body]),
+      [
+        ['GNUSparseFile.0/a', 'SparseFile', 'map'],
+        ['b', 'File', 'b'],
+        ['c', 'SparseFile', 'c'],
+        ['d', 'Directory', ''],
+      ],
+    )
+  })
+
+  // Other tar programs do not agree on these archives.
+  const stops: [string, Uint8Array[], string][] = [
+    [
+      'a sparse header with no GNU magic',
+      [sparseHdr({ size: 1024, gnu: false }), ext(1, false)],
+      'GNU sparse extension without the GNU magic and 4 extents',
+    ],
+    [
+      'a sparse header with an unused extent',
+      [sparseHdr({ size: 1024, used: 3 }), ext(1, false)],
+      'GNU sparse extension without the GNU magic and 4 extents',
+    ],
+    [
+      'an extension block with an unused extent, and one more block',
+      [sparseHdr({ size: 1024 }), ext(20, true), ext(0, false)],
+      'GNU sparse extension block with an unused extent',
+    ],
+    [
+      'a file header with an extent',
+      [sparseHdr({ size: 1024, type: 'File', used: 1 }), ext(1, false)],
+      'GNU sparse extension in a File header',
+    ],
+    [
+      'a sparse header with no path',
+      [sparseHdr({ size: 1024, path: '' }), ext(1, false)],
+      'path is required',
+    ],
+  ]
+  for (const [name, blocks, message] of stops) {
+    test(`stop at ${name}`, () => {
+      const p = new Parser()
+      p.push(cat(file('first'), ...blocks, rest))
+      p.end()
+      assert.equal(p.next()?.type, 'entry')
+      assert.equal(p.next()?.type, 'entryEnd')
+      assert.throws(() => p.next(), {
+        message: `TAR_BAD_ARCHIVE: ${message}`,
+      })
+      assert.equal(p.next(), undefined)
+    })
+  }
+
+  test('the flag byte with no extent, in a file header', () => {
+    const { paths, warnings } = parse([
+      sparseHdr({ size: 1024, type: 'File', used: 0 }),
+      rest,
+    ])
+    assert.deepEqual(warnings, [])
+    assert.deepEqual(paths, ['sp', 'last'])
+  })
+
+  test('the flag byte is part of a ustar prefix', () => {
+    const path = 'p'.repeat(150) + '/f'
+    const { paths, warnings } = parse([file(path), EOA])
+    assert.deepEqual(warnings, [])
+    assert.deepEqual(paths, [path])
+  })
+
+  test('the input ends in the extension blocks', () => {
+    const { paths, warnings } = parse([
+      file('first'),
+      sparseHdr({ size: 1024 }),
+      ext(21, true),
+    ])
+    assert.deepEqual(paths, ['first'])
+    assert.deepEqual(warnings, [
+      [
+        'TAR_BAD_ARCHIVE',
+        'Truncated input (in the extension blocks of a GNU sparse header)',
+      ],
+    ])
+  })
+})

@@ -462,21 +462,21 @@ extractSync({ file: 'app.tgz', cwd: 'out', fs: originalFs })
 `ReadEntry`. It has the shape of a `Response`: the metadata is in the
 fields, and the content is the body.
 
-| Field                          | Value                                                                                                                                                                  |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`                         | The path in the archive.                                                                                                                                               |
-| `type`                         | `'File'`, `'Directory'`, `'SymbolicLink'`, `'Link'` (a hard link), `'CharacterDevice'`, `'BlockDevice'`, `'FIFO'`, `'OldFile'`, `'ContiguousFile'`, or `'GNUDumpDir'`. |
-| `size`                         | The number of bytes in the body.                                                                                                                                       |
-| `mode`                         | The permission bits.                                                                                                                                                   |
-| `mtime`, `atime`, `ctime`      | `Date` objects.                                                                                                                                                        |
-| `uid`, `gid`, `uname`, `gname` | The owner.                                                                                                                                                             |
-| `linkpath`                     | The target of a link.                                                                                                                                                  |
-| `devmaj`, `devmin`             | The device numbers.                                                                                                                                                    |
-| `dev`, `ino`, `nlink`          | Set only if a PAX header has them.                                                                                                                                     |
-| `header`                       | The `Header` object of the entry.                                                                                                                                      |
-| `extended`, `globalExtended`   | The PAX headers that apply to the entry.                                                                                                                               |
-| `absolute`                     | The absolute path. `extract()` sets it.                                                                                                                                |
-| `bodyUsed`                     | True when the body started to be read.                                                                                                                                 |
+| Field                          | Value                                                                                                                                                                                  |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`                         | The path in the archive.                                                                                                                                                               |
+| `type`                         | `'File'`, `'Directory'`, `'SymbolicLink'`, `'Link'` (a hard link), `'CharacterDevice'`, `'BlockDevice'`, `'FIFO'`, `'OldFile'`, `'ContiguousFile'`, `'GNUDumpDir'`, or `'SparseFile'`. |
+| `size`                         | The number of bytes in the body.                                                                                                                                                       |
+| `mode`                         | The permission bits.                                                                                                                                                                   |
+| `mtime`, `atime`, `ctime`      | `Date` objects.                                                                                                                                                                        |
+| `uid`, `gid`, `uname`, `gname` | The owner.                                                                                                                                                                             |
+| `linkpath`                     | The target of a link.                                                                                                                                                                  |
+| `devmaj`, `devmin`             | The device numbers.                                                                                                                                                                    |
+| `dev`, `ino`, `nlink`          | Set only if a PAX header has them.                                                                                                                                                     |
+| `header`                       | The `Header` object of the entry.                                                                                                                                                      |
+| `extended`, `globalExtended`   | The PAX headers that apply to the entry.                                                                                                                                               |
+| `absolute`                     | The absolute path. `extract()` sets it.                                                                                                                                                |
+| `bodyUsed`                     | True when the body started to be read.                                                                                                                                                 |
 
 A field is `undefined` if the archive does not have it. The values of
 PAX headers and GNU long name headers are applied.
@@ -989,7 +989,15 @@ Options:
 - `strict`, `onwarn`, `fs`, `platform` The common options.
 
 Files, directories, symbolic links, and hard links are extracted.
-Devices and FIFOs are skipped with a `TAR_ENTRY_UNSUPPORTED` warning.
+Devices, FIFOs, and sparse files are skipped with a
+`TAR_ENTRY_UNSUPPORTED` warning.
+
+A sparse file is an entry of the GNU type `S`, or a file with a
+`GNU.sparse.` field in its PAX header. Its body is a map and the parts
+of the file that are not holes, so it is not the content of the file.
+`list()` and `entries()` give the entry with the type `'SparseFile'`,
+and with the path and the size that are in the archive. `create()`
+does not add a sparse entry of another archive.
 
 ```js
 import { mkdir } from 'node:fs/promises'
@@ -1498,7 +1506,8 @@ await list({
   `follow`, a directory that is in itself. In `extract()` and
   `list()`: a path in `files` that no entry of the archive matches.
 - `TAR_ENTRY_UNSUPPORTED` The type of the entry is not supported, and
-  the entry is skipped. `extract()` reports devices and FIFOs.
+  the entry is skipped. `extract()` reports devices, FIFOs, and sparse
+  files. `create()` reports a sparse entry of another archive.
   `create()` reports each path that is not a file, a directory, or a
   symbolic link, such as a socket. `data.path` is the path.
 - `TAR_BAD_ARCHIVE` The archive is damaged: the body of the last entry
@@ -1614,6 +1623,7 @@ Links:
 Types, owners, and modes:
 
 - Character devices, block devices, and FIFOs are never made.
+- Sparse files are never extracted.
 - The setuid, setgid, and sticky bits of a mode in the archive are
   always removed. This is also true with `chmod`.
 - A file or a directory is made with the mode in the archive, and the
@@ -1673,6 +1683,12 @@ these:
 - A `size`, `path`, or `linkpath` in a global PAX header.
 - A prefix in a header with a magic that starts with `ustar`, and
   that is not `ustar` and a NUL, and not the GNU magic.
+- A GNU sparse header (type `S`) that says that extension blocks
+  follow, if it does not have the GNU magic, or does not use each of
+  its 4 extents. An extension block that says that one more follows,
+  if it does not use each of its 21 extents.
+- A header of a different type with the GNU magic, a sparse extent,
+  and the byte that says that extension blocks follow.
 - A size field of a header that is not octal digits or a valid
   base-256 number. A field with no digits is 0.
 - A size that is not 0 for a link, a device, a FIFO, or a volume

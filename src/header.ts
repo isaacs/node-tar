@@ -42,6 +42,8 @@ export type HeaderData = {
   dev?: number
   ino?: number
   nlink?: number
+  /** A PAX header has a `GNU.sparse.` field. */
+  sparse?: boolean
 }
 
 export class Header implements HeaderData {
@@ -68,6 +70,7 @@ export class Header implements HeaderData {
 
   charset?: string
   comment?: string
+  sparse?: boolean
 
   constructor(
     data?: Uint8Array | HeaderData,
@@ -176,7 +179,7 @@ export class Header implements HeaderData {
       if (buf[off + 475] !== 0) {
         // definitely a prefix, definitely >130 chars.
         const prefix = decString(buf, off + 345, 155)
-        this.path = prefix + '/' + this.path
+        if (prefix) this.path = prefix + '/' + this.path
       } else {
         const prefix = decString(buf, off + 345, 130)
         if (prefix) {

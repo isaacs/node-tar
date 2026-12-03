@@ -52,6 +52,10 @@ type Raw = {
   mtime?: Field
   magic?: string
   prefix?: string
+  // The bytes from offset 386: the 4 extents of a GNU sparse header,
+  // the byte that says that extension blocks follow, and the size of
+  // the file.
+  sparse?: Field
   cksum?: (sum: number) => string
 }
 
@@ -70,6 +74,7 @@ const header = (h: Raw) => {
   put(157, h.link ?? '')
   put(257, h.magic ?? 'ustar\x0000')
   put(345, h.prefix ?? '')
+  put(386, h.sparse ?? '')
   b.fill(0x20, 148, 156)
   let sum = 0
   for (const c of b) sum += c
@@ -100,6 +105,8 @@ type Variant = {
   meta?: Uint8Array
   zero?: boolean
   h?: Partial<Raw>
+  // The blocks between the header of the carrier and `hidden`.
+  ext?: Uint8Array
   // The blocks between `hidden` and `last`.
   gap?: Uint8Array
   // The blocks after `last`.
@@ -381,7 +388,96 @@ const layouts: Variant[] = [
   { label: 'one end block', end: new Uint8Array(512) },
 ]
 
-const dimensions = [metas, sizes, types, numbers, magics, cksums, layouts]
+// `used` extents of a GNU sparse map, each with an offset and a
+// length.
+const extents = (used: number) =>
+  Array.from({ length: used }, (_, i) => octal(i * 512, 12) + octal(8, 12))
+    .join('')
+    .padEnd(96, '\0')
+// The sparse fields of a header. `first` is the 4 extents.
+const sparseFields = (first: string, flag: string) =>
+  first + flag + octal(1 << 20, 12)
+// An extension block of a GNU sparse header.
+const extBlock = (used: number, more: boolean) => {
+  const b = new Uint8Array(512)
+  b.set(bytes(extents(used)))
+  b[504] = more ? 1 : 0
+  return b
+}
+
+const sparseMaps: [string, string, string, Uint8Array?][] = [
+  ['4 extents, no extension', extents(4), '\0'],
+  [
+    '4 extents, one extension block',
+    extents(4),
+    '\x01',
+    extBlock(1, false),
+  ],
+  ['4 extents, the flag "1"', extents(4), '1', extBlock(1, false)],
+  ['4 extents, the flag 0x80', extents(4), '\x80', extBlock(1, false)],
+  [
+    '4 extents, two full extension blocks',
+    extents(4),
+    '\x01',
+    cat(extBlock(21, true), extBlock(21, false)),
+  ],
+  [
+    '4 extents, an extension block that is not full, then one more',
+    extents(4),
+    '\x01',
+    cat(extBlock(1, true), extBlock(1, false)),
+  ],
+  [
+    '1 extent, one extension block',
+    extents(1),
+    '\x01',
+    extBlock(1, false),
+  ],
+  [
+    'no extent, one extension block',
+    '\0'.repeat(96),
+    '\x01',
+    extBlock(1, false),
+  ],
+  [
+    'no first offset, one extension block',
+    '\0'.repeat(12) + extents(4).slice(12),
+    '\x01',
+    extBlock(1, false),
+  ],
+  [
+    'no first length, one extension block',
+    extents(4).slice(0, 12) + '\0'.repeat(12) + extents(4).slice(24),
+    '\x01',
+    extBlock(1, false),
+  ],
+]
+// Each map alone, in a GNU sparse header, and in a header whose type
+// and magic come from the other variants.
+const sparses: Variant[] = sparseMaps.flatMap(
+  ([label, first, flag, ext]) => {
+    const sparse = sparseFields(first, flag)
+    return [
+      {
+        label: `sparse entry: ${label}`,
+        h: { type: 'S', magic: 'ustar  \0', sparse },
+        ext,
+      },
+      { label: `sparse fields: ${label}`, h: { sparse }, ext },
+    ]
+  },
+)
+
+const dimensions = [
+  metas,
+  sizes,
+  types,
+  numbers,
+  magics,
+  cksums,
+  layouts,
+  sparses,
+]
 
 type Case = { label: string; data: Uint8Array }
 
@@ -399,6 +495,7 @@ const build = (variants: Variant[]): Case => {
       entry({ name: 'first' }),
       v.meta ?? new Uint8Array(0),
       header(h),
+      v.ext ?? new Uint8Array(0),
       HIDDEN,
       v.gap ?? new Uint8Array(0),
       entry({ name: 'last' }),

@@ -457,6 +457,13 @@ export abstract class PackBase<
     if (isWriteEntry(item)) return this.#finish(item, false)
     const { filter } = this.opt
     if (filter && !filter(item.path, item)) return
+    if (item.type === 'SparseFile') {
+      // The entry does not have the map of the sparse file.
+      warn(this.opt, 'TAR_ENTRY_UNSUPPORTED', 'unsupported entry type', {
+        entry: item,
+      })
+      return
+    }
     return this.#finish(new WriteEntry(item, item.body), false)
   }
 

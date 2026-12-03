@@ -148,10 +148,15 @@ describe('EntryData', () => {
       type: 'Unsupported',
       ignore: true,
     })
-    for (const type of ['SparseFile', 'ExtendedHeader'] as const) {
+    for (const type of ['Inode', 'ExtendedHeader'] as const) {
       assert.equal(new EntryData(header({ type })).ignore, true, type)
     }
-    for (const type of ['Directory', 'GNUDumpDir', 'FIFO'] as const) {
+    for (const type of [
+      'Directory',
+      'GNUDumpDir',
+      'FIFO',
+      'SparseFile',
+    ] as const) {
       assert.equal(new EntryData(header({ type })).ignore, false, type)
     }
   })

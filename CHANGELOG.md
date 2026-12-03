@@ -25,6 +25,23 @@
 - With `preservePaths`, two entries that name one path in different
   forms, such as an absolute path and a relative path, do not run
   at the same time.
+- Read the extension blocks of a GNU sparse header (type `S`).
+  Before, the parser read them as the start of the body, so it read
+  the end of the body as headers. An archive could show entries to
+  this package that GNU tar, bsdtar, and Python do not show.
+- Stop with a `TAR_BAD_ARCHIVE` error at the GNU sparse headers that
+  other tar programs read in different ways.
+- Do not extract a sparse file: an entry of type `S`, or a file with
+  a `GNU.sparse.` field in its PAX header. `extract()` gives a
+  `TAR_ENTRY_UNSUPPORTED` warning. Before, an entry of type `S` was
+  skipped with no warning, and a PAX sparse file was extracted with
+  content that was not the content of the file.
+- `list()` and `entries()` give each sparse file as an entry of type
+  `'SparseFile'`. `create()` does not add such an entry of another
+  archive, and gives a `TAR_ENTRY_UNSUPPORTED` warning.
+- A ustar header with an empty prefix and a byte that is not NUL
+  near the end of the prefix field does not get a `/` before its
+  path.
 
 ## 8.0
 
