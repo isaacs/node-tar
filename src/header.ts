@@ -436,6 +436,8 @@ const padOctal = (str: string, size: number) =>
     str
   : '0'.repeat(size - str.length - 2) + str + ' ') + '\0'
 
+// The ustar field stores whole seconds. A fraction is not an integer,
+// and the base-256 encoder rejects it. Flooring matches the octal field.
 const encDate = (
   buf: Uint8Array,
   off: number,
@@ -443,7 +445,7 @@ const encDate = (
   date?: Date,
 ) =>
   date === undefined ? false : (
-    encNumber(buf, off, size, date.getTime() / 1000)
+    encNumber(buf, off, size, Math.floor(date.getTime() / 1000))
   )
 
 // pad with nulls, return true if it's longer or non-ascii
