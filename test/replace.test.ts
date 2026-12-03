@@ -738,11 +738,17 @@ describe('update', () => {
   )
   const ustar = cat(entry, EOA)
   const withPax = cat(pax([['mtime', '1000000000.25']]), entry, EOA)
+  const early = cat(
+    ent({ path: 'f.txt', type: 'File', mtime: new Date(-2000) }, 'x'),
+    EOA,
+  )
   const times: [string, Uint8Array, number, boolean][] = [
     ['later in the second of a ustar time', ustar, at + 999, false],
     ['the second after a ustar time', ustar, at + 1000, true],
     ['the same PAX time', withPax, at + 250, false],
     ['one millisecond after a PAX time', withPax, at + 251, true],
+    ['later in the same second before 1970', early, -1500, false],
+    ['a whole second later before 1970', early, -1000, true],
   ]
   for (const [name, archive, time, added] of times) {
     each(`a file ${name} is ${added ? '' : 'not '}added`, async mode => {

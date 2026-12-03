@@ -91,6 +91,39 @@ describe('constructor', () => {
 })
 
 describe('encode', () => {
+  test('a fractional time before 1970 is packed', () => {
+    const time = new Date(-1500)
+    const entry = new WriteEntry(
+      { path: 'x', mtime: time, atime: time, ctime: time },
+      'x',
+    )
+    const blocks = entry.encode()
+    const [read] = [
+      ...entriesSync(
+        cat(
+          ...blocks,
+          new TextEncoder().encode('x'),
+          new Uint8Array(1024),
+        ),
+      ),
+    ]
+    assert.equal(read?.mtime?.getTime(), time.getTime())
+    assert.equal(read?.atime?.getTime(), time.getTime())
+    assert.equal(read?.ctime?.getTime(), time.getTime())
+    // The ustar field is whole seconds. The PAX record keeps the fraction.
+    assert.equal(new Header(blocks[1]).mtime?.getTime(), -2000)
+  })
+
+  test('a far-future fraction is a whole second', () => {
+    // The seconds do not fit the octal field. A fraction used to throw.
+    const entry = new WriteEntry(
+      { path: 'x', mtime: new Date(9223372036854.775) },
+      'x',
+    )
+    const blocks = entry.encode()
+    assert.equal(new Header(blocks[1]).mtime?.getTime(), 9223372036000)
+  })
+
   test('makes one header block, and sets header', () => {
     const entry = new WriteEntry(data, 'abc')
     const blocks = entry.encode()

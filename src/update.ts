@@ -13,10 +13,11 @@ import { stripDotSlash } from './strip-dot-slash.js'
 
 // A ustar header has the time in whole seconds. A file is not newer
 // than such an entry if only the part below one second differs.
+// Floor, because `%` truncates a negative time toward zero.
 const isNewer = (file: Date, archived: Date) => {
   const a = archived.getTime()
   const f = file.getTime()
-  return (a % 1000 === 0 ? f - (f % 1000) : f) > a
+  return (a % 1000 === 0 ? Math.floor(f / 1000) * 1000 : f) > a
 }
 
 /** The mtime stored for `path`, or for that path with one leading `./`. */
