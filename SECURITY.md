@@ -36,6 +36,16 @@ true:
 Give the archive, or a script that makes it, and the output of
 the other program with its version.
 
+**A vulnerability of this type has low severity.** It can do harm
+only if a person or a tool checks the archive with one tar
+program and extracts it with a different one. Few users do that,
+so an attack depends on this specific behavior. And even then,
+the impact is usually limited to a single extraneous file
+extracted into the target folder. It **may** be considered higher
+severity if the exploit can be shown to do additional damage,
+such as writing outside the target folder, overwriting sensitive
+system files, or other impacts that extend the blast radius.
+
 It is a bug, not a vulnerability, if the other program gives an
 error or a warning, or if this package stops with an error and
 shows fewer entries.
