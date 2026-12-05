@@ -389,20 +389,40 @@ const decLarge = (buf: Uint8Array) => {
 // field has no value. A field with no digits is 0.
 const decSize = (buf: Uint8Array, off: number) => {
   if (Number(buf[off]) & 0x80) return decNumber(buf, off, 12)
-  const s = decString(buf, off, 12)
+  // Spaces, octal digits, spaces, then only NUL bytes.
   // No byte after the first NUL has a value.
-  return (
-      /^ *[0-7]* *$/.test(s) &&
-        buf.subarray(off + s.length, off + 12).every(b => b === 0)
-    ) ?
-      parseInt(s, 8) || 0
-    : undefined
+  const end = Math.min(off + 12, buf.length)
+  let i = off
+  while (i < end && buf[i] === 0x20) i++
+  let v = 0
+  let d = 0
+  while (i < end && (d = (buf[i] as number) - 0x30) >= 0 && d < 8) {
+    v = v * 8 + d
+    i++
+  }
+  while (i < end && buf[i] === 0x20) i++
+  while (i < end) if (buf[i++] !== 0) return undefined
+  return v
 }
 
 const nanUndef = (value: number) => (isNaN(value) ? undefined : value)
 
-const decSmallNumber = (buf: Uint8Array, off: number, size: number) =>
-  nanUndef(parseInt(decString(buf, off, size).trim(), 8))
+// A field that starts with an octal digit is read from the bytes. The
+// value ends at the first byte that is not an octal digit, as parseInt.
+const decSmallNumber = (buf: Uint8Array, off: number, size: number) => {
+  let d = Number(buf[off]) - 0x30
+  if (!(d >= 0 && d < 8)) {
+    return nanUndef(parseInt(decString(buf, off, size).trim(), 8))
+  }
+  const end = Math.min(off + size, buf.length)
+  let v = 0
+  let i = off
+  while (i < end && (d = (buf[i] as number) - 0x30) >= 0 && d < 8) {
+    v = v * 8 + d
+    i++
+  }
+  return v
+}
 
 // the maximum encodable as a null-terminated octal, by field size
 const MAXNUM = {
