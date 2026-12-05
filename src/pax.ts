@@ -151,7 +151,9 @@ const merge = (a: HeaderData, b?: HeaderData) =>
 // to find the end of the record. A NUL where a record starts is the
 // end of the records, as it is for GNU tar and Python. A record that
 // is not valid is an error, because the records after it can set the
-// size or the name of the entry.
+// size or the name of the entry. A space or a tab before the key is
+// not valid: GNU tar skips it, and Python and bsdtar keep it in the
+// key.
 const parseKV = (buf: Uint8Array) => {
   const set: Record<string, string | number | Date | boolean> =
     Object.create(null)
@@ -169,6 +171,8 @@ const parseKV = (buf: Uint8Array) => {
     if (
       sp === pos ||
       buf[sp] !== 0x20 ||
+      buf[sp + 1] === 0x20 ||
+      buf[sp + 1] === 0x09 ||
       end <= sp + 1 ||
       end > buf.length ||
       buf[end - 1] !== 0x0a

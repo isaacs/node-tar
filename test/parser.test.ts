@@ -1029,6 +1029,16 @@ describe('bad archives', () => {
         'invalid PAX record',
       ],
       [
+        'a PAX record with a space before the key',
+        ent({ path: 'p', type: 'ExtendedHeader' }, '11  path=a\n'),
+        'invalid PAX record',
+      ],
+      [
+        'a PAX record with a tab before the key',
+        ent({ path: 'p', type: 'ExtendedHeader' }, '11 \tpath=a\n'),
+        'invalid PAX record',
+      ],
+      [
         'a bad record in a global PAX header',
         ent({ path: 'p', type: 'GlobalExtendedHeader' }, 'x'),
         'invalid PAX record',

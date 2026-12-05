@@ -44,6 +44,10 @@
   path.
 - update: match a name stored with a ustar prefix of `.`
 - mtime: floor fractional times before 1970
+- Stop with a `TAR_BAD_ARCHIVE` error at a PAX record with a space
+  or a tab before its key. GNU tar skips those bytes and uses the
+  record. Before, this package ignored the record, so the two
+  programs could read different names or sizes.
 
 ## 8.0
 
