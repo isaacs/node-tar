@@ -53,6 +53,11 @@
   path. `delete()`, and `create()` with an `@archive` argument, took
   seconds for an archive of 62 kB with one deep path, and hours for
   a path of 1 MiB.
+- `bytes()` and `arrayBuffer()` of an entry give a copy of the body
+  when the input is a Node.js `Buffer`, or a compressed archive on
+  Node.js. Before, a body that was in one chunk of the input shared
+  the memory of that chunk. `arrayBuffer()` gave all of that memory,
+  up to 64 KiB, which could hold other data of the process.
 
 ## 8.0
 

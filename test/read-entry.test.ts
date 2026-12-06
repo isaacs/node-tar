@@ -246,6 +246,14 @@ describe('ReadEntry', () => {
     assert.notEqual(data.buffer, part.buffer)
   })
 
+  // GHSA-q6pp-gp3x-fc7h
+  test('a Buffer part does not share its memory', async () => {
+    const pool = Buffer.from('secret abc secret')
+    const part = pool.subarray(7, 10)
+    const data = await entry([part]).e.arrayBuffer()
+    assert.deepEqual(new Uint8Array(data), bytes('abc'))
+  })
+
   test('arrayBuffer', async () => {
     const { e } = entry(parts())
     const data = await e.arrayBuffer()
@@ -401,6 +409,12 @@ describe('ReadEntrySync', () => {
   test('no source: the body is empty', () => {
     assert.deepEqual(new ReadEntrySync(header()).bytes(), bytes(''))
     assert.deepEqual([...new ReadEntrySync(header()).body], [])
+  })
+
+  test('a Buffer part does not share its memory', () => {
+    const pool = Buffer.from('secret abc secret')
+    const data = entrySync([pool.subarray(7, 10)]).e.arrayBuffer()
+    assert.deepEqual(new Uint8Array(data), bytes('abc'))
   })
 
   for (const first of ['bytes', 'arrayBuffer', 'text'] as const) {
