@@ -11,7 +11,7 @@ import {
   writeAscii,
 } from './bytes.js'
 import * as large from './large-numbers.js'
-import { basename, dirname, join } from './path.js'
+import { basename, dirname, normalize } from './path.js'
 import type { EntryTypeCode, EntryTypeName } from './types.js'
 import * as types from './types.js'
 
@@ -314,46 +314,47 @@ export class Header implements HeaderData {
   }
 }
 
+// Split a path into the name field and the prefix field. The prefix
+// is the longest directory part of the path that fits in its field.
+// The path can come from an archive and be very long, so the time
+// must be linear in its length.
 const splitPrefix = (
   p: string,
   prefixSize: number,
 ): [string, string, boolean] => {
   const pathSize = 100
-  let pp = p
-  let prefix = ''
-  let ret: undefined | [string, string, boolean] = undefined
+  if (utf8Length(p) < pathSize) return [p, '', false]
   const root = p.charAt(0) === '/' ? '/' : '.'
 
-  if (utf8Length(pp) < pathSize) {
-    ret = [pp, prefix, false]
-  } else {
-    // first set prefix to the dir, and path to the base
-    prefix = dirname(pp)
-    pp = basename(pp)
-
-    do {
-      if (utf8Length(pp) <= pathSize && utf8Length(prefix) <= prefixSize) {
-        // both fit!
-        ret = [pp, prefix, false]
-      } else if (
-        utf8Length(pp) > pathSize &&
-        utf8Length(prefix) <= prefixSize
-      ) {
-        // prefix fits in prefix, but path doesn't fit in path
-        ret = [pp.slice(0, pathSize - 1), prefix, true]
-      } else {
-        // make path take a bit from prefix
-        pp = join(basename(prefix), pp)
-        prefix = dirname(prefix)
+  // first set prefix to the dir, and path to the base
+  let prefix = dirname(p)
+  let pp = basename(p)
+  let first = true
+  do {
+    // A string with more characters than the field has bytes does
+    // not fit. Do not count the bytes of such a string.
+    if (prefix.length <= prefixSize && utf8Length(prefix) <= prefixSize) {
+      if (!first) {
+        // The path is the part of `p` after the prefix, with no
+        // slash at its start or its end.
+        let start = prefix.length
+        let end = p.length
+        while (p.charCodeAt(start) === 47) start++
+        while (end > start && p.charCodeAt(end - 1) === 47) end--
+        pp = normalize(p.slice(start, end))
       }
-    } while (prefix !== root && ret === undefined)
-
-    // at this point, found no resolution, just truncate
-    if (!ret) {
-      ret = [p.slice(0, pathSize - 1), '', true]
+      // The prefix fits. If the path does not fit, cut it.
+      return utf8Length(pp) <= pathSize ?
+          [pp, prefix, false]
+        : [pp.slice(0, pathSize - 1), prefix, true]
     }
-  }
-  return ret
+    // make path take a bit from prefix
+    prefix = dirname(prefix)
+    first = false
+  } while (prefix !== root)
+
+  // at this point, found no resolution, just truncate
+  return [p.slice(0, pathSize - 1), '', true]
 }
 
 // The string ends at the first NUL, or at the end of the field.

@@ -722,3 +722,32 @@ test('no negative size', () => {
   // stubbornly refuse
   assert.equal(i.size, undefined)
 })
+
+test('encode a very deep path in linear time', () => {
+  // GHSA-5vw7-xqq4-x9hg: the time was quadratic in the depth, and
+  // this path took hours.
+  const dirs = 'a/'.repeat(500000)
+  const h = new Header({ path: dirs + 'file.txt', type: 'File', size: 0 })
+  const start = performance.now()
+  assert.equal(h.encode(), true)
+  assert(performance.now() - start < 5000)
+  const d = new Header(h.block)
+  assert.equal(d.path, dirs.slice(0, 155) + '/' + dirs.slice(0, 99))
+})
+
+test('split a path that is not normal', () => {
+  const split = path => {
+    const h = new Header({ path, type: 'File', size: 0 })
+    const needPax = h.encode()
+    return [new Header(h.block).path, needPax]
+  }
+  const d = 'd'.repeat(80)
+  // The name field gets the normal form of the end of the path.
+  assert.deepEqual(split(`${d}/${d}//x/./y/../f.txt/`), [
+    `${d}/${d}/x/f.txt`,
+    false,
+  ])
+  assert.deepEqual(split(`//${d}/${d}/f`), [`//${d}/${d}/f`, false])
+  // No directory part fits in the prefix field.
+  assert.deepEqual(split('e'.repeat(160) + '/f'), ['e'.repeat(99), true])
+})

@@ -48,6 +48,11 @@
   or a tab before its key. GNU tar skips those bytes and uses the
   record. Before, this package ignored the record, so the two
   programs could read different names or sizes.
+- Encode the header of an entry with a very long path in linear
+  time. Before, the time was quadratic in the number of parts of the
+  path. `delete()`, and `create()` with an `@archive` argument, took
+  seconds for an archive of 62 kB with one deep path, and hours for
+  a path of 1 MiB.
 
 ## 8.0
 
