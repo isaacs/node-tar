@@ -1706,6 +1706,12 @@ reads with the entries that bsdtar, GNU tar, and Python `tarfile`
 read. The rule: if one of those programs reads an archive with no
 error and no warning, it shows each entry that this package shows.
 
+Python stops with no error at a block that is not a valid header.
+This package, bsdtar, and GNU tar skip such a block with a warning,
+and read the entries after it. A read by Python counts for the rule
+only if it stops at a null block or at the end of the file. Set
+`strict` to stop at such a block with an error.
+
 Five differences are known. Python keeps the text after a NUL in a
 PAX `path`. After a GNU long name entry with no body, Python gives an
 entry with no name. Python uses the prefix of a header with the GNU

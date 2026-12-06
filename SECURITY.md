@@ -33,6 +33,13 @@ true:
 - That program reads the archive with no error and no warning,
   and with exit status 0.
 
+Python `tarfile` stops with no error at a block that is not a valid
+header, and it does not read the entries after that block. That is
+not a read with no error. A read by Python counts only if it stops
+at a null block or at the end of the file. This package, bsdtar,
+and GNU tar skip such a block with a warning, and read the entries
+after it. With `strict`, this package stops there with an error.
+
 Give the archive, or a script that makes it, and the output of
 the other program with its version.
 
