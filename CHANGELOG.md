@@ -58,6 +58,11 @@
   Node.js. Before, a body that was in one chunk of the input shared
   the memory of that chunk. `arrayBuffer()` gave all of that memory,
   up to 64 KiB, which could hold other data of the process.
+- Do not throw from an event of a zlib stream when the input of a
+  compressed archive fails, or the reader stops, before the end of
+  the data. Before, a late `'data'` event could throw
+  `ERR_INVALID_STATE` outside of the promise of `extract()` or
+  `list()`, and that error stopped the process.
 
 ## 8.0
 

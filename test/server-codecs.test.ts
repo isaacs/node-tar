@@ -648,6 +648,30 @@ describe('the end of a zlib stream', () => {
     assert.equal(stream.emit('end'), true)
   })
 
+  // GHSA-qxp6-2fh7-hvwj
+  test("a 'data' event after the stream is stopped", async () => {
+    // A zlib stream can emit one more 'data' after destroy(). A
+    // listener that throws makes emit() throw.
+    const canceled = zlib.createGunzip()
+    await codecStream(canceled).readable.cancel(new Error('stop'))
+    assert.equal(canceled.emit('data', new Uint8Array(1)), true)
+
+    // The input of an extraction fails before its end.
+    const aborted = zlib.createGunzip()
+    let first = 0
+    const { readable, writable } = codecStream(
+      aborted,
+      false,
+      () => first++,
+    )
+    const reason = new Error('reset')
+    await writable.abort(reason)
+    assert.equal(aborted.emit('data', new Uint8Array(1)), true)
+    assert.equal(first, 0)
+    const er = await assert.rejects(readable.getReader().read(), Error)
+    assert.equal(er, reason)
+  })
+
   test('abort of the writable side', async () => {
     const stream = zlib.createGzip()
     const { readable, writable } = codecStream(stream)

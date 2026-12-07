@@ -83,7 +83,10 @@ export const codecStream = (
     stream.destroy()
   }
   stream.pause()
+  // A zlib stream can emit one more 'data' after it is destroyed.
+  // The output is then closed already.
   stream.on('data', (chunk: Uint8Array) => {
+    if (done) return
     first?.(chunk)
     first = undefined
     wanted = false
