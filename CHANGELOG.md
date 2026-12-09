@@ -63,6 +63,14 @@
   the data. Before, a late `'data'` event could throw
   `ERR_INVALID_STATE` outside of the promise of `extract()` or
   `list()`, and that error stopped the process.
+- Read the checksum field of a header as 8 bytes. Before, the
+  parser read 12 bytes, so a checksum of 8 digits was read with the
+  type byte after it, and the header failed. An archive could show
+  entries to this package that GNU tar, bsdtar, and Python do not
+  show.
+- A header fails with `checksum failure` if the byte after the
+  digits of its checksum is not a NUL or a space, as in GNU tar,
+  bsdtar, and Python.
 
 ## 8.0
 

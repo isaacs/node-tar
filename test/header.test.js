@@ -751,3 +751,51 @@ test('split a path that is not normal', () => {
   // No directory part fits in the prefix field.
   assert.deepEqual(split('e'.repeat(160) + '/f'), ['e'.repeat(99), true])
 })
+
+test('the form of the checksum field', () => {
+  // GHSA-f9p5-vgw8-45pj: a byte after the digits that is not a
+  // space or a NUL was ignored. A field of 8 digits was read with
+  // the type byte after it.
+  const valid = field => {
+    const h = new Header({ path: 'f', type: 'File', size: 0 })
+    h.encode()
+    const digits = Number(h.cksum).toString(8).padStart(6, '0')
+    const block = Buffer.from(h.block)
+    block.write(field(digits), 148, 8, 'latin1')
+    return new Header(block).cksumValid
+  }
+  for (const [label, field, expect] of [
+    ['6 digits, a NUL, a space', d => d + '\0 ', true],
+    ['6 digits, a space, a NUL', d => d + ' \0', true],
+    ['6 digits, two spaces', d => d + '  ', true],
+    ['7 digits, a NUL', d => '0' + d + '\0', true],
+    ['8 digits', d => '00' + d, true],
+    ['a space first', d => ' ' + d + '\0', true],
+    ['0xff after the digits', d => d + '\xff ', false],
+    ['0x80 after the digits', d => d + '\x80 ', false],
+    ['a letter after the digits', d => d + 'x ', false],
+    ['a tab after the digits', d => d + '\t ', true],
+    ['a letter after the NUL', d => d + '\0x', true],
+    ['a digit after the space', d => d + ' 0', true],
+    ['a tab first', d => '\t' + d + '\0', true],
+    [
+      'a space first, then 0xff after the digits',
+      d => ' ' + d + '\xff',
+      false,
+    ],
+    ['a NUL first', d => '\0' + d + '\0', false],
+    ['a sign first', d => '+' + d + '\0', false],
+    ['no digit', () => '        ', false],
+  ]) {
+    assert.equal(valid(field), expect, label)
+  }
+
+  // A base-256 number in bytes 148 to 159 that is equal to the sum.
+  // The field is 8 bytes, and it has no base-256 form.
+  const block = new Uint8Array(512)
+  block[148] = 0x80
+  // The number is 2 * 256. The sum is 8 spaces + 254 + 2.
+  block[158] = 2
+  block[0] = 254
+  assert.equal(new Header(block).cksumValid, false)
+})

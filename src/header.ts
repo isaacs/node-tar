@@ -127,7 +127,7 @@ export class Header implements HeaderData {
       exForFields?.mtime ??
       gexForFields?.mtime ??
       decDate(buf, off + 136, 12)
-    this.cksum = decNumber(buf, off + 148, 12)
+    this.cksum = decCksum(buf, off + 148)
 
     // if we have extended or global extended headers, apply them now
     // See https://github.com/npm/node-tar/pull/187
@@ -405,6 +405,28 @@ const decSize = (buf: Uint8Array, off: number) => {
   while (i < end) if (buf[i++] !== 0) return undefined
   return v
 }
+
+// The checksum field is 8 bytes: spaces, octal digits, then the end
+// of the field, a NUL, or a space. No byte after that has a value.
+// bsdtar, GNU tar, and Python `tarfile` all refuse each other byte
+// after the digits, so such a field has no value.
+const decCksum = (buf: Uint8Array, off: number) => {
+  const end = Math.min(off + 8, buf.length)
+  let i = off
+  while (i < end && isSpace(buf[i])) i++
+  const start = i
+  let v = 0
+  let d = 0
+  while (i < end && (d = (buf[i] as number) - 0x30) >= 0 && d < 8) {
+    v = v * 8 + d
+    i++
+  }
+  if (i === start) return undefined
+  return i === end || buf[i] === 0 || isSpace(buf[i]) ? v : undefined
+}
+
+// The bytes that `isspace` of C gives as a space.
+const isSpace = (c?: number) => c === 0x20 || (c! >= 0x09 && c! <= 0x0d)
 
 const nanUndef = (value: number) => (isNaN(value) ? undefined : value)
 
