@@ -191,15 +191,22 @@ export class Header implements HeaderData {
     }
 
     let sum = 8 * 0x20
+    // The number of bytes that are negative as a signed byte.
+    let high = 0
     for (let i = off; i < off + 148; i++) {
       sum += buf[i] as number
+      high += (buf[i] as number) >> 7
     }
 
     for (let i = off + 156; i < off + 512; i++) {
       sum += buf[i] as number
+      high += (buf[i] as number) >> 7
     }
 
-    this.cksumValid = sum === this.cksum
+    // Some old tar programs wrote the sum of the bytes as signed
+    // numbers. bsdtar, GNU tar, and Python `tarfile` read the two
+    // sums.
+    this.cksumValid = sum === this.cksum || sum - 256 * high === this.cksum
     if (this.cksum === undefined && sum === 8 * 0x20) {
       this.nullBlock = true
     }

@@ -71,6 +71,10 @@
 - A header fails with `checksum failure` if the byte after the
   digits of its checksum is not a NUL or a space, as in GNU tar,
   bsdtar, and Python.
+- Read a header whose checksum is the sum of its bytes as signed
+  numbers, as GNU tar, bsdtar, and Python do. Before, such a header
+  with a byte above 0x7f failed, and an archive could show entries
+  to this package that those programs do not show.
 
 ## 8.0
 

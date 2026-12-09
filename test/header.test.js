@@ -799,3 +799,16 @@ test('the form of the checksum field', () => {
   block[0] = 254
   assert.equal(new Header(block).cksumValid, false)
 })
+
+test('a checksum that is the sum of the signed bytes', () => {
+  const h = new Header({ path: 'caf\xe9', type: 'File', size: 0 })
+  h.encode()
+  const block = Buffer.from(h.block)
+  const high = block.filter(b => b > 127).length
+  assert(high > 0)
+  const signed = Number(h.cksum) - 256 * high
+  block.write(signed.toString(8).padStart(6, '0') + '\0 ', 148, 'latin1')
+  const d = new Header(block)
+  assert.equal(d.cksum, signed)
+  assert.equal(d.cksumValid, true)
+})

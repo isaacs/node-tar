@@ -56,7 +56,9 @@ type Raw = {
   // the byte that says that extension blocks follow, and the size of
   // the file.
   sparse?: Field
-  cksum?: (sum: number) => string
+  // The checksum field, from the sum of the bytes as unsigned and as
+  // signed numbers.
+  cksum?: (sum: number, signed: number) => string
 }
 
 // A header block. Each field is written as given, so a field can
@@ -77,8 +79,12 @@ const header = (h: Raw) => {
   put(386, h.sparse ?? '')
   b.fill(0x20, 148, 156)
   let sum = 0
-  for (const c of b) sum += c
-  put(148, (h.cksum ?? (s => octal(s, 7) + ' '))(sum))
+  let signed = 0
+  for (const c of b) {
+    sum += c
+    signed += c > 127 ? c - 256 : c
+  }
+  put(148, (h.cksum ?? (s => octal(s, 7) + ' '))(sum, signed))
   return b
 }
 
@@ -381,8 +387,21 @@ const cksums: Variant[] = (
     ['a digit after the space', s => octal(s, 7).slice(0, 6) + ' 0'],
     ['8 digits', s => octal(s, 9).slice(0, 8)],
     ['wrong', s => octal(s + 1, 7) + ' '],
-  ] as [string, (s: number) => string][]
-).map(([label, cksum]) => ({ label: `checksum: ${label}`, h: { cksum } }))
+  ] as [string, (s: number, signed: number) => string][]
+)
+  .map(
+    ([label, cksum]): Variant => ({
+      label: `checksum: ${label}`,
+      h: { cksum },
+    }),
+  )
+  .concat({
+    label: 'checksum: the signed sum, with a base-256 mode',
+    h: {
+      mode: base256(0x80, 0o644, 8),
+      cksum: (_, signed) => octal(signed, 7) + ' ',
+    },
+  })
 
 const layouts: Variant[] = [
   {
