@@ -9,7 +9,13 @@ All the rules in that policy apply to this project as well.
 
 Use the [private report
 form](https://github.com/isaacs/node-tar/security/advisories/new)
-of GitHub. Do not open a public issue.
+of GitHub. Do not open a public issue. Do not report through a
+third-party bounty service.
+
+**No third-party reporting or bounty services are authorized to
+act on behalf of or as proxy to this project. Only _direct_
+vulnerability reports via the private GitHub Security Advisory
+reporting system will be accepted.**
 
 ## What is a vulnerability
 
