@@ -446,6 +446,10 @@ extractSync({ file: 'app.tgz', cwd: 'out', fs: originalFs })
   characters, renames a file before it removes it, and extracts one
   entry at a time. `create()` changes those private-use characters
   back.
+  `platform` must agree with the path rules of the `fs`. If the `fs`
+  reads `\` as a separator, as Node.js `fs` does on Windows, set
+  `'win32'`. With `'posix'` and such an `fs`, the path protections
+  of `extract()` do not apply to a path that has a `\`.
 - `processUid`, `processGid` The user ID and the group ID of the
   process. `extract()` uses them to know if it must set an owner. If
   `processUid` is 0, the default of `preserveOwner` is true.
@@ -1735,6 +1739,13 @@ volume header.
    with a `filter`. A small archive can hold large files.
    `maxDecompressionRatio` limits the ratio, not the total size.
 4. Use the latest version. Old versions get no fixes.
+5. Give a `platform` that agrees with the path rules of the `fs`.
+   The `tar` entry point does this by default. If you set `platform`,
+   or you use `tar/core`, and the `fs` reads `\` as a separator, set
+   `'win32'`. With `'posix'`, the checks do not see a `\` as a
+   separator, and an entry such as `link\file` is written through a
+   symbolic link `link`. A security report that needs a `platform`
+   that does not agree with the `fs` will be closed.
 
 ```js
 import { mkdir } from 'node:fs/promises'
