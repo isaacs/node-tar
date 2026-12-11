@@ -75,6 +75,10 @@
   numbers, as GNU tar, bsdtar, and Python do. Before, such a header
   with a byte above 0x7f failed, and an archive could show entries
   to this package that those programs do not show.
+- `delete()` makes its new file with the `wx` flag, and with a name
+  from `crypto.getRandomValues()`. Before, the name came from
+  `Math.random()`, and the command wrote to a file or through a
+  symbolic link that was at that path.
 
 ## 8.0
 

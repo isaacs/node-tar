@@ -1122,8 +1122,11 @@ Notes:
 - The new file has the compression of the archive, with the default
   options of the codec, and the permission bits of the archive.
   With a custom `fs` that has no `chmod`, the bits can differ: `open`
-  removes the bits of the process umask, and an archive with no bits
-  gets the default mode.
+  removes the bits of the process umask, an archive with no bits
+  gets the default mode, and the owner gets the write bit.
+- The new file is made with the `wx` flag, and its name has 16
+  random bytes. If a file or a symbolic link is at that path, the
+  command fails with `EEXIST`, and does not write to it.
 - The disk must have space for the two files until the rename. A
   hard link to the old archive file keeps the old content.
 

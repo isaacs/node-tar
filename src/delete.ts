@@ -40,7 +40,12 @@ const plan = <E>(
 
 // The path of the new archive, until it gets the path of the old one.
 const tmpName = (file: string) =>
-  `${file}.${Math.random().toString(36).slice(2)}.tmp`
+  file +
+  '.' +
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), b =>
+    b.toString(16).padStart(2, '0'),
+  ).join('') +
+  '.tmp'
 
 /**
  * Remove entries from an archive file. An entry is removed if
@@ -74,6 +79,11 @@ const del = async (
   }
   const bits = (await fs.stat(file)).mode & 0o777
   const tmp = tmpName(file)
+  // Make the new file with `wx`. If a file or a symbolic link is at
+  // the path, this is an error, and the command does not write to it
+  // or remove it. `create` opens the file again, so the owner must
+  // have the write bit until the `chmod`.
+  await (await fs.open(tmp, 'wx', (bits || 0o666) | 0o200)).close()
   try {
     await create(
       {
@@ -118,6 +128,11 @@ export const deleteSync = (
   }
   const bits = fs.statSync(file).mode & 0o777
   const tmp = tmpName(file)
+  // Make the new file with `wx`. If a file or a symbolic link is at
+  // the path, this is an error, and the command does not write to it
+  // or remove it. `create` opens the file again, so the owner must
+  // have the write bit until the `chmod`.
+  fs.closeSync(fs.openSync(tmp, 'wx', (bits || 0o666) | 0o200))
   try {
     createSync(
       {

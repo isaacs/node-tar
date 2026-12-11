@@ -262,6 +262,55 @@ test('the new file cannot be made', async () => {
   assert.deepEqual(nodeFs.readdirSync(dir), ['old.tar'])
 })
 
+// GHSA-7jx4-fp7c-9r9h
+test('a file at the path of the new file is an error', async () => {
+  const data = old()
+  for (const sync of [false, true]) {
+    const dir = testdir({ 'old.tar': data, victim: 'victim' })
+    const file = resolve(dir, 'old.tar')
+    const victim = resolve(dir, 'victim')
+    // Put a link to the victim at the path of the new file, before
+    // the first `open` of that path.
+    let placed = ''
+    const place = (path: string) => {
+      if (placed || path === file) return
+      placed = path
+      if (isWindows) nodeFs.writeFileSync(path, 'victim')
+      else nodeFs.symlinkSync(victim, path)
+    }
+    if (sync) {
+      const fsSync = {
+        ...nodeFs,
+        openSync: (path: string, flags: string, mode?: number) => {
+          place(path)
+          return nodeFs.openSync(path, flags, mode)
+        },
+      } as core.DeleteFSSync
+      assert.throws(
+        () => coreDeleteSync({ file, fs: fsSync }, ['keep.txt']),
+        { code: 'EEXIST' },
+      )
+    } else {
+      const fs: core.DeleteFS = {
+        ...nodeFsPromises,
+        open: async (path: string, flags: string, mode?: number) => {
+          place(path)
+          return nodeFsPromises.open(path, flags, mode)
+        },
+      }
+      await assert.rejects(core.delete({ file, fs }, ['keep.txt']), {
+        code: 'EEXIST',
+      })
+    }
+    // 16 random bytes, not the output of `Math.random`.
+    assert.match(placed.slice(file.length), /^\.[0-9a-f]{32}\.tmp$/)
+    // The command does not write to the file, and does not remove it.
+    assert.equal(nodeFs.readFileSync(victim, 'utf8'), 'victim')
+    assert.equal(nodeFs.readFileSync(placed, 'utf8'), 'victim')
+    assert.equal(nodeFs.readFileSync(file).equals(data), true)
+  }
+})
+
 // `create` treats a mode of 0 as the default, and `open` applies the
 // umask. The permission bits of the archive are the bits of the new
 // file.
