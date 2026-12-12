@@ -262,6 +262,33 @@ test('the new file cannot be made', async () => {
   assert.deepEqual(nodeFs.readdirSync(dir), ['old.tar'])
 })
 
+test('the new file cannot be removed', async () => {
+  const data = old()
+  const dir = testdir({ 'old.tar': data })
+  const file = resolve(dir, 'old.tar')
+  const fail = (code: string) => () => {
+    throw Object.assign(new Error(code), { code })
+  }
+  const fs: core.DeleteFS = {
+    ...nodeFsPromises,
+    rename: async () => fail('EXDEV')(),
+    unlink: async () => fail('EPERM')(),
+  }
+  const fsSync = {
+    ...nodeFs,
+    renameSync: fail('EXDEV'),
+    unlinkSync: fail('EPERM'),
+  } as core.DeleteFSSync
+  // The error is that of `rename`, not that of `unlink`.
+  await assert.rejects(core.delete({ file, fs }, ['keep.txt']), {
+    code: 'EXDEV',
+  })
+  assert.throws(() => coreDeleteSync({ file, fs: fsSync }, ['keep.txt']), {
+    code: 'EXDEV',
+  })
+  assert.equal(nodeFs.readFileSync(file).equals(data), true)
+})
+
 // GHSA-7jx4-fp7c-9r9h
 test('a file at the path of the new file is an error', async () => {
   const data = old()
