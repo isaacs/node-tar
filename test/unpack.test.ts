@@ -2303,7 +2303,7 @@ describe('an existing file', () => {
       assert.deepEqual(warnings, [])
       assert.equal(read(cwd + '/d/keep'), 'd')
       assert.equal(read(cwd + '/g/keep'), 'g')
-      assert.deepEqual(ops(calls), ['mkdir', 'mkdir'])
+      assert.deepEqual(ops(calls), [])
     })
   }
 })

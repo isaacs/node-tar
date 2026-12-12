@@ -79,6 +79,11 @@
   from `crypto.getRandomValues()`. Before, the name came from
   `Math.random()`, and the command wrote to a file or through a
   symbolic link that was at that path.
+- `extract()` calls `lstat` on each part of the path of an entry
+  before `mkdir`, and calls `mkdir` only if the part is not a
+  directory. Before, it called `mkdir` on each part, and each part
+  that existed gave an `EEXIST` error. An archive with many entries
+  with deep paths extracts in about half the time.
 
 ## 8.0
 

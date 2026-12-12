@@ -95,6 +95,9 @@ export const mkdir = async (
     let part = cwd
     for (let i = 0; i < parts.length; i++) {
       part = child(part, parts[i] as string)
+      // Most parts exist. A failed `mkdir` costs more than `lstat`.
+      const was = await fs.lstat(part).catch(() => undefined)
+      if (was?.isDirectory()) continue
       try {
         await fs.mkdir(part, { mode })
       } catch (er) {
@@ -161,6 +164,11 @@ export const mkdirSync = (
     let part = cwd
     for (let i = 0; i < parts.length; i++) {
       part = child(part, parts[i] as string)
+      let was
+      try {
+        was = fs.lstatSync(part)
+      } catch {}
+      if (was?.isDirectory()) continue
       try {
         fs.mkdirSync(part, { mode })
       } catch (er) {

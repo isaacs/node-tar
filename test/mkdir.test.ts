@@ -30,10 +30,12 @@ for (const mode of modes) {
       const cwd = testdir({ a: {} })
       const calls = await run(mode, cwd + '/a/b/c', { cwd, mode: 0o50 })
       // The owner can always use the directory.
+      // A part that is a directory gets no `mkdir`.
       assert.deepEqual(calls, [
-        ['mkdir', cwd + '/a', { mode: 0o750 }],
         ['lstat', cwd + '/a'],
+        ['lstat', cwd + '/a/b'],
         ['mkdir', cwd + '/a/b', { mode: 0o750 }],
+        ['lstat', cwd + '/a/b/c'],
         ['mkdir', cwd + '/a/b/c', { mode: 0o750 }],
       ])
       assert.equal(
@@ -61,10 +63,12 @@ for (const mode of modes) {
         mode,
         '/a/b',
         { cwd: '/' },
-        { mkdir: () => SKIP },
+        { lstat: () => SKIP, mkdir: () => SKIP },
       )
       assert.deepEqual(calls, [
+        ['lstat', '/a'],
         ['mkdir', '/a', { mode: 0o755 }],
+        ['lstat', '/a/b'],
         ['mkdir', '/a/b', { mode: 0o755 }],
       ])
     })
@@ -73,7 +77,7 @@ for (const mode of modes) {
       const cwd = testdir({})
       const opt = { cwd, mode: 0o775, umask: 0o22 }
       const calls = await run(mode, cwd + '/a/b', opt)
-      assert.deepEqual(calls.slice(2), [['chmod', cwd + '/a/b', 0o775]])
+      assert.deepEqual(calls.slice(4), [['chmod', cwd + '/a/b', 0o775]])
       assert.equal(
         nodeFs.statSync(cwd + '/a/b').mode & 0o777,
         statMode(0o775),
