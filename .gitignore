@@ -1,26 +1,4 @@
-# This file is automatically added by @npmcli/template-oss. Do not edit.
-
-# ignore everything in the root
-/*
-
-# keep these
-!**/.gitignore
-!/.prettierignore
-!/.prettierrc.json
-!/.oxlintrc.json
-!/src
-!/.tshy
-!/tsconfig.json
-!/.github/
-!/.gitignore
-!/.npmrc
-!/CHANGELOG*
-!/CODE_OF_CONDUCT.md
-!/LICENSE*
-!/package.json
-!/package-lock.json
-!/README*
-!/scripts/
-!/SECURITY.md
-!/ubq-snapshots/
-!/test/
+/.benchmark
+/dist
+/docs
+/node_modules
