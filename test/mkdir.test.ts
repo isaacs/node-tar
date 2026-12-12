@@ -44,6 +44,28 @@ for (const mode of modes) {
       )
     })
 
+    test('a directory that the first lstat does not find', async () => {
+      const cwd = testdir({ a: {} })
+      let fail = true
+      const calls = await run(
+        mode,
+        cwd + '/a',
+        { cwd },
+        {
+          lstat: () => {
+            if (!fail) return
+            fail = false
+            throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+          },
+        },
+      )
+      assert.deepEqual(calls, [
+        ['lstat', cwd + '/a'],
+        ['mkdir', cwd + '/a', { mode: 0o755 }],
+        ['lstat', cwd + '/a'],
+      ])
+    })
+
     test('the extraction directory must be a directory', async () => {
       const cwd = testdir({ f: '' })
       assert.deepEqual(await run(mode, cwd, { cwd }), [['stat', cwd]])
