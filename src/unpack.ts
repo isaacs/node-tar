@@ -230,10 +230,15 @@ export class UnpackBase<
       // A '..' is only safe at the start of the target. Any named
       // part before it can be a symlink, and then the '..' goes to
       // the parent of the target of that symlink.
-      const firstName = parts.findIndex(
-        part => part !== '..' && part !== '.' && part !== '',
-      )
-      if (firstName !== -1 && parts.includes('..', firstName)) {
+      // On POSIX, a '\' is part of a name, so '.\.' is a named part.
+      // Check the target with and without '\' as a separator.
+      const parentAfterName = (parts: string[]) => {
+        const firstName = parts.findIndex(
+          part => part !== '..' && part !== '.' && part !== '',
+        )
+        return firstName !== -1 && parts.includes('..', firstName)
+      }
+      if (parentAfterName(parts) || parentAfterName(stripped.split('/'))) {
         this.warn(
           'TAR_ENTRY_ERROR',
           `${field} contains '..' after a path portion`,

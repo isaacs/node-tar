@@ -84,6 +84,10 @@
   directory. Before, it called `mkdir` on each part, and each part
   that existed gave an `EEXIST` error. An archive with many entries
   with deep paths extracts in about half the time.
+- On POSIX, refuse a symbolic link target with a `..` after a name
+  such as `.\.`, which has only dots and backslashes. Before, the
+  check read that name as `.` parts, so an archive could make a link
+  that resolves outside of the extraction directory.
 
 ## 8.0
 

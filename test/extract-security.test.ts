@@ -196,6 +196,23 @@ describe('symlink targets that can leave the cwd', () => {
     ],
   }
 
+  // GHSA-4fq2-59rh-c7cw. On POSIX, each first part is one name. On
+  // Windows, these targets stay in the directory.
+  if (!isWindows) {
+    Object.assign(escapes, {
+      'a name of only dots and backslashes': [
+        [dir('a'), link('a/esc', '.\\./../outside.txt')],
+        "linkpath contains '..' after a path portion",
+        'a/esc',
+      ],
+      'a name of .. parts and backslashes': [
+        [dir('a/b/c'), link('a/b/c/esc', '..\\../../outside.txt')],
+        "linkpath contains '..' after a path portion",
+        'a/b/c/esc',
+      ],
+    })
+  }
+
   for (const mode of modes) {
     for (const [name, [entries, message, esc]] of Object.entries(
       escapes,
