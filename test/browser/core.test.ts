@@ -1,5 +1,5 @@
 // Tests of the core entry point (`tar/core`) in a real browser page.
-// The page loads the built bundle, dist/esm/index.min.js, so run
+// The page loads the built bundle, dist/esm/core.min.js, so run
 // `npm run prepare` first. `npm run test:browser` does both.
 //
 // The function of each `page.evaluate()` call runs in the page. It

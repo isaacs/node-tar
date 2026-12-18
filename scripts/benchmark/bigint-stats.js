@@ -48,7 +48,7 @@ const arg = (name, def) => {
 const rounds = Number(arg('rounds', '15'))
 
 const { create, createSync } = await import(
-  String(pathToFileURL(resolve(root, 'dist/esm/server/index.min.js')))
+  String(pathToFileURL(resolve(root, 'dist/esm/index.min.js')))
 )
 
 // Many small files, so that the stat calls are a large part of the
