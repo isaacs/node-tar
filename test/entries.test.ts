@@ -859,6 +859,45 @@ describe('codecs', () => {
     assert.deepEqual(lengths, [600, 600, 700, 700, 300])
   })
 
+  test('a codec that becomes ready after the stop gets no input', async () => {
+    // The writer of this codec is ready only when the test says so.
+    let ready!: () => void
+    let reading!: () => void
+    const reads = new Promise<void>(res => (reading = res))
+    const writes: Uint8Array[] = []
+    const writer = {
+      ready: new Promise<void>(res => (ready = res)),
+      write: async (chunk: Uint8Array) => void writes.push(chunk),
+      close: async () => {},
+      abort: async () => {},
+    }
+    const codec: Codec = {
+      ...xorCodec,
+      decompress: () => ({
+        readable: new ReadableStream<Uint8Array>(
+          { pull: reading },
+          { highWaterMark: 0 },
+        ),
+        writable: {
+          getWriter: () => writer,
+        } as unknown as WritableStream<Uint8Array>,
+      }),
+    }
+    const { source, state } = countedSource(chunked(xtar, 512))
+    const reader = new TarReader(source, { codecs: [codec] })
+    const filling = reader.fill()
+    // The reader waits for output, and the codec is not ready.
+    await reads
+    await reader.return()
+    assert.equal(state.returned, 1)
+    const { pulls } = state
+    ready()
+    await filling
+    await new Promise(res => setTimeout(res, 1))
+    assert.equal(state.pulls, pulls)
+    assert.deepEqual(writes, [])
+  })
+
   describe('a codec that is found by the file name', () => {
     const named: Codec = {
       ...xorCodec,
