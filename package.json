@@ -18,11 +18,11 @@
     "pretest:deno": "npm run prepare",
     "pretest:browser": "npm run prepare",
     "pretest:dist": "npm run prepare",
-    "prepare": "tshy && bash scripts/build.sh",
+    "prepare": "tshy",
     "preversion": "npm test",
     "postversion": "git push origin --follow-tags",
     "format": "oxfmt",
-    "typedoc": "typedoc --tsconfig .tshy/esm.json ./src/server/index.ts ./src/index.ts",
+    "typedoc": "typedoc",
     "lint": "oxlint --fix src test",
     "postsnap": "npm run lint",
     "postlint": "npm run format",
@@ -32,16 +32,14 @@
     "presnap": "npm run prepare"
   },
   "devDependencies": {
+    "@isaacs/typedoc": "^1.0.3",
     "@types/node": "^25.9.1",
     "chmodr": "^2.0.2",
-    "esbuild": "^0.28.0",
     "node-bzip2": "^1.0.2",
     "oxfmt": "^0.83.0",
-    "oxlint": "^1.67.0",
-    "oxlint-tsgolint": "^0.23.0",
+    "oxlint": "^1.98.0",
     "playwright-core": "^1.65.1",
-    "tshy": "^4.1.2",
-    "typedoc": "^0.28.19",
+    "tshy": "^5.1.0",
     "ubqtest": "^1.5.0"
   },
   "license": "BlueOak-1.0.0",
@@ -54,28 +52,12 @@
   "tshy": {
     "exports": {
       "./package.json": "./package.json",
-      "./core": {
-        "import": {
-          "types": "./dist/esm/index.d.ts",
-          "default": "./dist/esm/index.min.js"
-        },
-        "require": {
-          "types": "./dist/commonjs/index.d.ts",
-          "default": "./dist/commonjs/index.min.js"
-        }
-      },
-      ".": {
-        "import": {
-          "types": "./dist/esm/server/index.d.ts",
-          "default": "./dist/esm/server/index.min.js"
-        },
-        "require": {
-          "types": "./dist/commonjs/server/index.d.ts",
-          "default": "./dist/commonjs/server/index.min.js"
-        }
-      },
       "./core/raw": "./src/index.ts",
       "./raw": "./src/server/index.ts"
+    },
+    "bundle": {
+      "./core": "./core/raw",
+      ".": "./raw"
     },
     "selfLink": false
   },
