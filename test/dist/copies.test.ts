@@ -23,8 +23,8 @@ const load = async (path: string): Promise<Copy> =>
 const copies: Record<string, Copy> = {}
 for (const format of ['esm', 'commonjs']) {
   for (const file of [
+    'core.min.js',
     'index.min.js',
-    'server/index.min.js',
     'index.js',
     'server/index.js',
   ]) {
