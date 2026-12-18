@@ -58,7 +58,7 @@ async function* chunks(
   const handle = await fs.open(file, 'r')
   try {
     plan.size = (await handle.stat()).size
-    for (let n; (n = plan.next()); ) {
+    for (let n; (n = plan.next());) {
       const buf = new Uint8Array(n)
       const { bytesRead } = await handle.read(buf, 0, n, plan.pos)
       if (!bytesRead) break
@@ -78,7 +78,7 @@ function* chunksSync(
   const fd = fs.openSync(file, 'r')
   try {
     plan.size = fs.fstatSync(fd).size
-    for (let n; (n = plan.next()); ) {
+    for (let n; (n = plan.next());) {
       const buf = new Uint8Array(n)
       const bytesRead = fs.readSync(fd, buf, 0, n, plan.pos)
       if (!bytesRead) break

@@ -102,7 +102,7 @@ export class AppendScan {
     let end = 0
     parser.push(chunk)
     try {
-      for (let ev; (ev = parser.next()); ) {
+      for (let ev; (ev = parser.next());) {
         if (ev.type !== 'entry') return false
         const { entry } = ev
         end = parser.offset + 512 * Math.ceil(entry.size / 512)

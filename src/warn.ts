@@ -45,9 +45,9 @@ export const tarError = (
   data: WarnData = {},
 ): TarError =>
   Object.assign(
-    typeof message === 'object' ? message : (
-      new Error(`${code}: ${message}`)
-    ),
+    typeof message === 'object'
+      ? message
+      : new Error(`${code}: ${message}`),
     fill(opt, code, message, data),
   )
 

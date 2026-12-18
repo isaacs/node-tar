@@ -32,13 +32,11 @@ const plan = (opt: MkdirOptions) => {
     // The umask removes bits when the system makes the directory.
     needChmod: (mode & opt.umask) !== 0,
     owner:
-      (
-        typeof uid === 'number' &&
-        typeof gid === 'number' &&
-        (uid !== opt.processUid || gid !== opt.processGid)
-      ) ?
-        { uid, gid }
-      : undefined,
+      typeof uid === 'number' &&
+      typeof gid === 'number' &&
+      (uid !== opt.processUid || gid !== opt.processGid)
+        ? { uid, gid }
+        : undefined,
   }
 }
 
@@ -53,7 +51,7 @@ const child = (dir: string, name: string) =>
 const chain = (first: string, dir: string) => {
   const end = first.replaceAll('\\', '/')
   const made = [dir]
-  for (let i = dir.length; !end.endsWith(dir.slice(0, i)); ) {
+  for (let i = dir.length; !end.endsWith(dir.slice(0, i));) {
     i = dir.lastIndexOf('/', i - 1)
     if (i <= 0) return [dir]
     made.push(dir.slice(0, i))
@@ -109,8 +107,8 @@ export const mkdir = async (
         })
         if (st?.isDirectory()) continue
         if (st && !opt.unlink) {
-          throw st.isSymbolicLink() ?
-              new SymlinkError(
+          throw st.isSymbolicLink()
+            ? new SymlinkError(
                 part,
                 part + '/' + parts.slice(i + 1).join('/'),
               )
@@ -175,8 +173,8 @@ export const mkdirSync = (
         const st = fs.lstatSync(part)
         if (st.isDirectory()) continue
         if (!opt.unlink) {
-          throw st.isSymbolicLink() ?
-              new SymlinkError(
+          throw st.isSymbolicLink()
+            ? new SymlinkError(
                 part,
                 part + '/' + parts.slice(i + 1).join('/'),
               )

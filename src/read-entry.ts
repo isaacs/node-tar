@@ -87,9 +87,9 @@ export class EntryData {
     // The body of a sparse file is not its content, in each GNU
     // sparse format.
     this.type =
-      header.sparse && fileTypes.has(header.type) ?
-        'SparseFile'
-      : header.type
+      header.sparse && fileTypes.has(header.type)
+        ? 'SparseFile'
+        : header.type
     this.ignore = !fsTypes.has(this.type)
     this.path = win32 ? winPath(header.path) : header.path
     this.mode = header.mode && header.mode & 0o7777
@@ -105,10 +105,11 @@ export class EntryData {
     // link name of an entry of a different type.
     const link = this.type === 'Link' || this.type === 'SymbolicLink'
     this.linkpath =
-      link && header.linkpath ?
-        win32 ? winPath(header.linkpath)
-        : header.linkpath
-      : undefined
+      link && header.linkpath
+        ? win32
+          ? winPath(header.linkpath)
+          : header.linkpath
+        : undefined
     this.devmaj = header.devmaj
     this.devmin = header.devmin
 
@@ -310,7 +311,7 @@ export class ReadEntrySync extends EntryData {
 
   *#iterate(): IterableIterator<Uint8Array> {
     this.#claim()
-    for (let part; (part = this.#source?.readBody(this)); ) yield part
+    for (let part; (part = this.#source?.readBody(this));) yield part
   }
 
   #claim() {
@@ -321,8 +322,7 @@ export class ReadEntrySync extends EntryData {
   #read(): Uint8Array[] {
     this.#claim()
     const parts: Uint8Array[] = []
-    for (let part; (part = this.#source?.readBody(this)); )
-      parts.push(part)
+    for (let part; (part = this.#source?.readBody(this));) parts.push(part)
     return parts
   }
 

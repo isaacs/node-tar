@@ -54,23 +54,23 @@ const eq = (a: number | bigint, b: number | bigint) =>
 const same = (a: FileId, b: FileId) => eq(a.dev, b.dev) && eq(a.ino, b.ino)
 // The stat that a `filter` gets: each field is a number.
 const numbers = (stat: AnyStats): CreateStats =>
-  typeof stat.size === 'number' ?
-    (stat as CreateStats)
-  : {
-      isFile: () => stat.isFile(),
-      isDirectory: () => stat.isDirectory(),
-      isSymbolicLink: () => stat.isSymbolicLink(),
-      dev: Number(stat.dev),
-      ino: Number(stat.ino),
-      nlink: Number(stat.nlink),
-      mode: Number(stat.mode),
-      uid: Number(stat.uid),
-      gid: Number(stat.gid),
-      size: Number(stat.size),
-      mtime: stat.mtime,
-      atime: stat.atime,
-      ctime: stat.ctime,
-    }
+  typeof stat.size === 'number'
+    ? (stat as CreateStats)
+    : {
+        isFile: () => stat.isFile(),
+        isDirectory: () => stat.isDirectory(),
+        isSymbolicLink: () => stat.isSymbolicLink(),
+        dev: Number(stat.dev),
+        ino: Number(stat.ino),
+        nlink: Number(stat.nlink),
+        mode: Number(stat.mode),
+        uid: Number(stat.uid),
+        gid: Number(stat.gid),
+        size: Number(stat.size),
+        mtime: stat.mtime,
+        atime: stat.atime,
+        ctime: stat.ctime,
+      }
 // True if the exact values are of two objects. A function of `fs`
 // can ignore the `bigint` option. Then the numbers are all that the
 // pack has, and this is false.
@@ -227,14 +227,14 @@ export abstract class PackBase<
       const custom = opt.compress
       // The named options use a codec of `codecs`, or the gzip of
       // the runtime. The `compress` option has its own codec.
-      const [codec, value] =
-        !custom ?
-          [
+      const [codec, value] = !custom
+        ? [
             [...(opt.codecs ?? []), gzip].find(c => c.name === name),
             set[name],
           ]
-        : Array.isArray(custom) ? custom
-        : [custom]
+        : Array.isArray(custom)
+          ? custom
+          : [custom]
       if (!codec?.[compress]) {
         throw new TypeError(
           `no codec named ${codec?.name ?? name} has a ${compress} function`,
@@ -243,9 +243,9 @@ export abstract class PackBase<
       this.codec = codec
       this.codecOptions = {
         ...(typeof value === 'object' ? value : undefined),
-        ...(codec.name === 'gzip' && opt.portable ?
-          { portable: true }
-        : undefined),
+        ...(codec.name === 'gzip' && opt.portable
+          ? { portable: true }
+          : undefined),
       }
     }
   }
@@ -307,9 +307,9 @@ export abstract class PackBase<
   protected needsExact(stat: AnyStats): boolean {
     return (
       lossy(stat) &&
-      (stat.isDirectory() ?
-        !!this.opt.follow
-      : stat.isFile() && stat.nlink > 1)
+      (stat.isDirectory()
+        ? !!this.opt.follow
+        : stat.isFile() && stat.nlink > 1)
     )
   }
 
@@ -378,8 +378,9 @@ export abstract class PackBase<
     id: FileId,
   ): PackJob[] {
     const base = job.path === './' ? '' : job.path.replace(/\/*$/, '/')
-    const dir =
-      job.absolute.endsWith('/') ? job.absolute : job.absolute + '/'
+    const dir = job.absolute.endsWith('/')
+      ? job.absolute
+      : job.absolute + '/'
     // Only a pack that follows symbolic links can find a directory
     // in itself.
     const up = this.opt.follow ? { key: idOf(id), up: job.up } : undefined
@@ -409,9 +410,9 @@ export abstract class PackBase<
     warn(
       this.opt,
       'TAR_ENTRY_ERROR',
-      type === 'Directory' ?
-        'directory changed between lstat and readdir'
-      : 'file changed between lstat and open',
+      type === 'Directory'
+        ? 'directory changed between lstat and readdir'
+        : 'file changed between lstat and open',
       { path: job.path, absolute: job.absolute },
     )
   }
@@ -475,8 +476,9 @@ export abstract class PackBase<
       entry.path = slashes(entry.path)
       if (entry.linkpath) entry.linkpath = slashes(entry.linkpath)
     }
-    const [root, stripped] =
-      opt.preservePaths ? ['', entry.path] : stripAbsolutePath(entry.path)
+    const [root, stripped] = opt.preservePaths
+      ? ['', entry.path]
+      : stripAbsolutePath(entry.path)
     entry.path = stripped
     if (fromPath) {
       if (win32) entry.path = winchars.decode(entry.path)
@@ -504,9 +506,9 @@ export abstract class PackBase<
       entry.mode = modeFix(entry.mode, dir, !!opt.portable)
     }
     entry.mtime =
-      opt.noMtime || (opt.portable && dir) ?
-        undefined
-      : opt.mtime || entry.mtime
+      opt.noMtime || (opt.portable && dir)
+        ? undefined
+        : opt.mtime || entry.mtime
     return entry
   }
 }
@@ -691,8 +693,8 @@ export class Pack
 
   #output(): AsyncGenerator<Uint8Array, void, void> {
     const { codec } = this
-    return codec?.compress ?
-        this.#compress(codec.compress(this.codecOptions))
+    return codec?.compress
+      ? this.#compress(codec.compress(this.codecOptions))
       : this.#run()
   }
 
@@ -785,9 +787,8 @@ export class Pack
     const { follow } = this.opt
     const { big } = this
     const stat = await (follow ? fs.stat(path, big) : fs.lstat(path, big))
-    const id =
-      !this.needsExact(stat) ?
-        stat
+    const id = !this.needsExact(stat)
+      ? stat
       : await (follow ? fs.stat(path, BIG) : fs.lstat(path, BIG))
     return [stat, id]
   }
@@ -847,9 +848,8 @@ export class Pack
     const size = Number(stat.size)
     let ok = false
     try {
-      const body =
-        buf ?
-          buf.subarray(512, 512 + size)
+      const body = buf
+        ? buf.subarray(512, 512 + size)
         : handle && this.#read(handle, size, job.absolute)
       const entry = this.pathEntry(
         job,
@@ -885,7 +885,7 @@ export class Pack
     path: string,
   ): AsyncGenerator<Uint8Array, void, void> {
     const length = blockLength(size)
-    for (let pos = 0; pos < size; ) {
+    for (let pos = 0; pos < size;) {
       // Ask for the bytes of the last block also, to find a file that
       // is larger now.
       const buf = new Uint8Array(Math.min(length - pos, this.maxReadSize))
@@ -975,15 +975,17 @@ export class PackSync
     const { big } = this
     let stat: AnyStats
     try {
-      stat =
-        follow ? fs.statSync(absolute, big) : fs.lstatSync(absolute, big)
+      stat = follow
+        ? fs.statSync(absolute, big)
+        : fs.lstatSync(absolute, big)
     } catch (er) {
       return this.missing(job, er)
     }
-    const id: FileId =
-      !this.needsExact(stat) ? stat
-      : follow ? fs.statSync(absolute, BIG)
-      : fs.lstatSync(absolute, BIG)
+    const id: FileId = !this.needsExact(stat)
+      ? stat
+      : follow
+        ? fs.statSync(absolute, BIG)
+        : fs.lstatSync(absolute, BIG)
     const type = this.plan(job, stat, id)
     if (!type) return
     let { linkpath } = job
@@ -1052,7 +1054,7 @@ export class PackSync
     path: string,
   ): Generator<Uint8Array, void, void> {
     const length = blockLength(size)
-    for (let pos = 0; pos < size; ) {
+    for (let pos = 0; pos < size;) {
       const buf = new Uint8Array(Math.min(length - pos, this.maxReadSize))
       const end = fillSync(fs, fd, buf, 0, pos, size, path)
       yield buf.subarray(0, end - pos)

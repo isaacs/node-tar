@@ -65,7 +65,7 @@ const compress = async (
     await writer.close()
   })()
   const parts: Uint8Array[] = []
-  for (const reader = readable.getReader(); ; ) {
+  for (const reader = readable.getReader(); ;) {
     const { done, value } = await reader.read()
     if (done) break
     parts.push(value)

@@ -51,8 +51,8 @@ const mockFs = (over: Partial<TarFileHandle> = {}) => {
         },
         read: (buf, off, len, pos) => {
           calls.push(`read ${len} ${pos}`)
-          return over.read ?
-              over.read(buf, off, len, pos)
+          return over.read
+            ? over.read(buf, off, len, pos)
             : handle.read(buf, off, len, pos)
         },
         close: async () => {
@@ -284,9 +284,11 @@ describe('a body that no consumer reads is not read from the file', () => {
           onEntry: async entry => {
             const t = take(entry.path)
             const part =
-              t === 'all' ? await entry.bytes()
-              : t === 'part' ? (await entry.body.getReader().read()).value
-              : undefined
+              t === 'all'
+                ? await entry.bytes()
+                : t === 'part'
+                  ? (await entry.body.getReader().read()).value
+                  : undefined
             result.found.push(part ? [entry.path, part] : [entry.path])
           },
         },
@@ -313,9 +315,11 @@ describe('a body that no consumer reads is not read from the file', () => {
           onEntry: entry => {
             const t = take(entry.path)
             const part =
-              t === 'all' ? entry.bytes()
-              : t === 'part' ? entry.body.next().value
-              : undefined
+              t === 'all'
+                ? entry.bytes()
+                : t === 'part'
+                  ? entry.body.next().value
+                  : undefined
             result.found.push(part ? [entry.path, part] : [entry.path])
           },
         },

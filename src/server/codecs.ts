@@ -162,9 +162,9 @@ export const codecStream = (
 // The option of the sync functions that limits the output. They
 // refuse a number that is not in the range of a buffer length.
 const limit = (max: number) =>
-  max >= constants.MAX_LENGTH ?
-    {}
-  : { maxOutputLength: Math.max(1, Math.floor(max)) }
+  max >= constants.MAX_LENGTH
+    ? {}
+    : { maxOutputLength: Math.max(1, Math.floor(max)) }
 
 const make = (
   base: Pick<Codec, 'name' | 'headLength' | 'detect' | 'extensions'>,

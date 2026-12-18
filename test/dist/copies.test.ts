@@ -14,11 +14,11 @@ type Copy = Core & Partial<Pick<Server, 'PackSync' | 'entriesSync'>>
 
 const require = createRequire(import.meta.url)
 const load = async (path: string): Promise<Copy> =>
-  path.startsWith('commonjs/') ?
-    (require(`../../dist/${path}`) as Copy)
-  : ((await import(
-      new URL(`../../dist/${path}`, import.meta.url).href
-    )) as Copy)
+  path.startsWith('commonjs/')
+    ? (require(`../../dist/${path}`) as Copy)
+    : ((await import(
+        new URL(`../../dist/${path}`, import.meta.url).href
+      )) as Copy)
 
 const copies: Record<string, Copy> = {}
 for (const format of ['esm', 'commonjs']) {

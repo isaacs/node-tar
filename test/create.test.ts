@@ -725,9 +725,8 @@ describe('the archive file', () => {
             read: (...a) => handle.read(...a),
             stat: () => handle.stat(),
             write: async (buf, off, length, pos) => {
-              const bytesWritten =
-                write ?
-                  write(
+              const bytesWritten = write
+                ? write(
                     () =>
                       nodeFs.writeSync(
                         (handle as nodeFsPromises.FileHandle).fd,
@@ -754,12 +753,13 @@ describe('the archive file', () => {
           return fd
         },
         writeSync: (fd, buf, off, length) =>
-          write ?
-            write(
-              () => nodeFs.writeSync(fd, buf, off, Math.ceil(length / 3)),
-              length,
-            )
-          : nodeFs.writeSync(fd, buf, off, length),
+          write
+            ? write(
+                () =>
+                  nodeFs.writeSync(fd, buf, off, Math.ceil(length / 3)),
+                length,
+              )
+            : nodeFs.writeSync(fd, buf, off, length),
         closeSync: fd => {
           nodeFs.closeSync(fd)
           if (fd === outFd) close?.()
@@ -865,9 +865,9 @@ describe('the archive file', () => {
               file: out,
               cwd: files,
               strict: true,
-              fs: (name === 'async' ?
-                over.async
-              : over.sync) as CreateFSSync,
+              fs: (name === 'async'
+                ? over.async
+                : over.sync) as CreateFSSync,
             },
             ['dir', 'missing'],
           ))(),
@@ -930,19 +930,19 @@ describe('an @archive operand', () => {
     ])
     assert.match(
       read(data).map(f => [f.entry.path, f.entry.linkpath, f.entry.uid]),
-      way.sync ?
-        [
-          ['pre/symlink', 'hardlink-2', undefined],
-          ['pre/files/dir/', undefined, undefined],
-          ['pre/files/dir/x', undefined, undefined],
-          ['pre/dir/', undefined, undefined],
-        ]
-      : [
-          ['pre/symlink', 'hardlink-2', undefined],
-          ['pre/files/dir/', undefined, undefined],
-          ['pre/dir/', undefined, undefined],
-          ['pre/files/dir/x', undefined, undefined],
-        ],
+      way.sync
+        ? [
+            ['pre/symlink', 'hardlink-2', undefined],
+            ['pre/files/dir/', undefined, undefined],
+            ['pre/files/dir/x', undefined, undefined],
+            ['pre/dir/', undefined, undefined],
+          ]
+        : [
+            ['pre/symlink', 'hardlink-2', undefined],
+            ['pre/files/dir/', undefined, undefined],
+            ['pre/dir/', undefined, undefined],
+            ['pre/files/dir/x', undefined, undefined],
+          ],
     )
   })
 

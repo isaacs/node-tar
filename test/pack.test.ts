@@ -32,7 +32,7 @@ import {
   PackJob,
   PackSync as CorePackSync,
 } from '../src/pack.js'
-import { ReadEntry } from '../src/read-entry.js'
+import type { ReadEntry } from '../src/read-entry.js'
 import type { WarnData } from '../src/warn.js'
 import { WriteEntry } from '../src/write-entry.js'
 import {
@@ -983,9 +983,9 @@ describe('short reads', () => {
       const reads: number[] = []
       const over = readOver(n => (reads.push(n), n))
       const p =
-        mode.name === 'async' ?
-          pack({ cwd: dir, maxReadSize }, over.async)
-        : packSync({ cwd: dir, maxReadSize }, over.sync)
+        mode.name === 'async'
+          ? pack({ cwd: dir, maxReadSize }, over.async)
+          : packSync({ cwd: dir, maxReadSize }, over.sync)
       const chunks: number[] = []
       for await (const chunk of p.add(name).end())
         chunks.push(chunk.length)
@@ -1994,18 +1994,21 @@ describe('entries of another archive', () => {
     const one = cat(file('a', '1'), file('b', '2'), EOA)
     const two = cat(file('c', '3'), EOA)
     const p =
-      mode.name === 'async' ?
-        pack({ cwd: files }).add(entries(one)).add('dir').add(entries(two))
-      : packSync({ cwd: files })
-          .add(entriesSync(one))
-          .add('dir')
-          .add(entriesSync(two))
+      mode.name === 'async'
+        ? pack({ cwd: files })
+            .add(entries(one))
+            .add('dir')
+            .add(entries(two))
+        : packSync({ cwd: files })
+            .add(entriesSync(one))
+            .add('dir')
+            .add(entriesSync(two))
     const data = await collect(p.end())
     assert.deepEqual(
       paths(data),
-      mode.name === 'async' ?
-        ['a', 'b', 'dir/', 'c', 'dir/x']
-      : ['a', 'b', 'dir/', 'dir/x', 'c'],
+      mode.name === 'async'
+        ? ['a', 'b', 'dir/', 'c', 'dir/x']
+        : ['a', 'b', 'dir/', 'dir/x', 'c'],
     )
   })
 
@@ -3214,9 +3217,9 @@ describe('reading on demand', () => {
         async: {
           ...real.over.async,
           [fail]: (path: string, ...a: [string]) =>
-            path === bad ?
-              Promise.reject(poop)
-            : real.over.async[fail](path, ...a),
+            path === bad
+              ? Promise.reject(poop)
+              : real.over.async[fail](path, ...a),
         },
       })
       const p = pack({ cwd, jobs: 6, maxReadSize: 1024 }, t.over.async)

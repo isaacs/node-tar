@@ -67,13 +67,12 @@ export class PathReservations {
     const root = this.#root
     const paths = new Set<Node>()
     const dirs = new Set<Node>()
-    for (const name of this.#win32 ?
-      ['win32 parallelization disabled']
-    : names) {
-      const path =
-        this.#win32 ? name : (
-          stripTrailingSlashes(join(normalizeUnicode(name)))
-        )
+    for (const name of this.#win32
+      ? ['win32 parallelization disabled']
+      : names) {
+      const path = this.#win32
+        ? name
+        : stripTrailingSlashes(join(normalizeUnicode(name)))
       let node = root
       // The root is the extraction directory. It is above each path.
       for (const part of path === '.' ? [] : path.split('/')) {

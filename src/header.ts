@@ -300,9 +300,10 @@ export class Header implements HeaderData {
 
   get type(): EntryTypeName {
     return (
-      this.#type === 'Unsupported' ?
-        this.#type
-      : types.name.get(this.#type)) as EntryTypeName
+      this.#type === 'Unsupported'
+        ? this.#type
+        : types.name.get(this.#type)
+    ) as EntryTypeName
   }
 
   get typeKey(): EntryTypeCode | 'Unsupported' {
@@ -351,8 +352,8 @@ const splitPrefix = (
         pp = normalize(p.slice(start, end))
       }
       // The prefix fits. If the path does not fit, cut it.
-      return utf8Length(pp) <= pathSize ?
-          [pp, prefix, false]
+      return utf8Length(pp) <= pathSize
+        ? [pp, prefix, false]
         : [pp.slice(0, pathSize - 1), prefix, true]
     }
     // make path take a bit from prefix
@@ -379,9 +380,9 @@ const numToDate = (num?: number) =>
   num === undefined ? undefined : new Date(num * 1000)
 
 const decNumber = (buf: Uint8Array, off: number, size: number) =>
-  Number(buf[off]) & 0x80 ?
-    decLarge(buf.subarray(off, off + size))
-  : decSmallNumber(buf, off, size)
+  Number(buf[off]) & 0x80
+    ? decLarge(buf.subarray(off, off + size))
+    : decSmallNumber(buf, off, size)
 
 // A base-256 field that is not valid has no value.
 const decLarge = (buf: Uint8Array) => {
@@ -466,10 +467,11 @@ const encNumber = (
   size: 12 | 8,
   num?: number,
 ) =>
-  num === undefined ? false
-  : num > MAXNUM[size] || num < 0 ?
-    (large.encode(num, buf.subarray(off, off + size)), true)
-  : (encSmallNumber(buf, off, size, num), false)
+  num === undefined
+    ? false
+    : num > MAXNUM[size] || num < 0
+      ? (large.encode(num, buf.subarray(off, off + size)), true)
+      : (encSmallNumber(buf, off, size, num), false)
 
 const encSmallNumber = (
   buf: Uint8Array,
@@ -482,9 +484,9 @@ const octalString = (num: number, size: number) =>
   padOctal(Math.floor(num).toString(8), size)
 
 const padOctal = (str: string, size: number) =>
-  (str.length === size - 1 ?
-    str
-  : '0'.repeat(size - str.length - 2) + str + ' ') + '\0'
+  (str.length === size - 1
+    ? str
+    : '0'.repeat(size - str.length - 2) + str + ' ') + '\0'
 
 // The ustar field stores whole seconds. A fraction is not an integer,
 // and the base-256 encoder rejects it. Flooring matches the octal field.
@@ -494,9 +496,9 @@ const encDate = (
   size: 8 | 12,
   date?: Date,
 ) =>
-  date === undefined ? false : (
-    encNumber(buf, off, size, Math.floor(date.getTime() / 1000))
-  )
+  date === undefined
+    ? false
+    : encNumber(buf, off, size, Math.floor(date.getTime() / 1000))
 
 // pad with nulls, return true if it's longer or non-ascii
 const encString = (
@@ -505,7 +507,7 @@ const encString = (
   size: number,
   str?: string,
 ) =>
-  str === undefined ? false : (
-    (encodeUtf8Into(str, buf, off, size),
-    str.length !== utf8Length(str) || str.length > size)
-  )
+  str === undefined
+    ? false
+    : (encodeUtf8Into(str, buf, off, size),
+      str.length !== utf8Length(str) || str.length > size)

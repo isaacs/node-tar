@@ -52,9 +52,9 @@ export type EncodeOptions = {
 const encoder = new TextEncoder()
 
 const prefixPath = (path: string, prefix?: string) =>
-  prefix ?
-    stripTrailingSlashes(prefix) + '/' + path.replace(/^\.(\/|$)/, '')
-  : path
+  prefix
+    ? stripTrailingSlashes(prefix) + '/' + path.replace(/^\.(\/|$)/, '')
+    : path
 
 /**
  * An entry to write to an archive, in the shape of a `Request`: the
@@ -115,9 +115,7 @@ export class WriteEntry {
     }
     this.size =
       data.size ??
-      (isUint8Array(body) ? body.length
-      : isBlob(body) ? body.size
-      : 0)
+      (isUint8Array(body) ? body.length : isBlob(body) ? body.size : 0)
     this.mtime = data.mtime
     this.atime = data.atime
     this.ctime = data.ctime
@@ -142,9 +140,9 @@ export class WriteEntry {
     const path = prefixPath(this.path, opt.prefix)
     // The target of a symbolic link is not a path in the archive.
     const linkpath =
-      this.type === 'Link' && this.linkpath !== undefined ?
-        prefixPath(this.linkpath, opt.prefix)
-      : this.linkpath
+      this.type === 'Link' && this.linkpath !== undefined
+        ? prefixPath(this.linkpath, opt.prefix)
+        : this.linkpath
     const { uid, gid, uname, gname, size, mtime, atime, ctime } = this
     this.header = new Header({
       path,

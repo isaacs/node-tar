@@ -82,8 +82,9 @@ export const list = async (
   const source =
     input ?? (file && fs ? readFile(fs, file, opt.maxReadSize) : undefined)
   if (!source) throw noInput()
-  const [filter, report] =
-    files?.length ? filesFilter(files, opt.filter) : []
+  const [filter, report] = files?.length
+    ? filesFilter(files, opt.filter)
+    : []
   if (filter) opt.filter = filter
   const reader = new TarReader(source, opt)
   try {
@@ -110,8 +111,9 @@ export const listSync = (
     input ??
     (file && fs ? readFileSync(fs, file, opt.maxReadSize) : undefined)
   if (!source) throw noInput()
-  const [filter, report] =
-    files?.length ? filesFilter(files, opt.filter) : []
+  const [filter, report] = files?.length
+    ? filesFilter(files, opt.filter)
+    : []
   if (filter) opt.filter = filter
   const reader = new TarReaderSync(source, opt)
   for (const entry of reader) onEntry?.(entry)

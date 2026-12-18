@@ -186,10 +186,13 @@ describe('a listed path that no entry matches', () => {
     const warnings: unknown[][] = []
     const onwarn = (...w: unknown[]) => warnings.push(w)
     const done =
-      mode === 'sync' ?
-        (async () =>
-          extractSync({ ...opt, cwd, input, onwarn, fs: fsSync }, files))()
-      : extract({ ...opt, cwd, input, onwarn, fs }, files)
+      mode === 'sync'
+        ? (async () =>
+            extractSync(
+              { ...opt, cwd, input, onwarn, fs: fsSync },
+              files,
+            ))()
+        : extract({ ...opt, cwd, input, onwarn, fs }, files)
     return { cwd, warnings, done }
   }
 

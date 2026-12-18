@@ -46,9 +46,11 @@ const encodeNegative = (num: number, buf: Uint8Array) => {
 export const parse = (buf: Uint8Array) => {
   const pre = buf[0]
   const value =
-    pre === 0x80 ? pos(buf.subarray(1, buf.length))
-    : pre === 0xff ? twos(buf)
-    : null
+    pre === 0x80
+      ? pos(buf.subarray(1, buf.length))
+      : pre === 0xff
+        ? twos(buf)
+        : null
   if (value === null) {
     throw Error('invalid base256 encoding')
   }

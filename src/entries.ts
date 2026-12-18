@@ -55,14 +55,14 @@ export const findCodec = (
   file: string = '',
 ): Codec | undefined =>
   codecs.find(c => c.detect(head)) ??
-  (isTar(head) ? undefined : (
-    codecs.find(c => c.extensions?.some(x => file.endsWith(x)))
-  ))
+  (isTar(head)
+    ? undefined
+    : codecs.find(c => c.extensions?.some(x => file.endsWith(x))))
 
 const maxRatio = (opt: ReadOptions<never>) =>
-  typeof opt.maxDecompressionRatio === 'number' ?
-    opt.maxDecompressionRatio
-  : 1000
+  typeof opt.maxDecompressionRatio === 'number'
+    ? opt.maxDecompressionRatio
+    : 1000
 
 const abort = (opt: ReadOptions<never>, er: Error) =>
   tarError(opt, 'TAR_ABORT', er, { recoverable: false })
@@ -101,7 +101,7 @@ export class EntryCursor<E extends EntryData> {
   entry(): E | null | undefined {
     this.current = undefined
     if (this.ended) return null
-    for (let ev; (ev = this.parser.next()); ) {
+    for (let ev; (ev = this.parser.next());) {
       if (ev.type === 'end') {
         this.ended = true
         return null
@@ -147,8 +147,8 @@ const toSource = (input: TarInput): Source => {
     const reader = input.getReader()
     return { next: () => reader.read(), return: () => reader.cancel() }
   }
-  return Symbol.asyncIterator in input ?
-      input[Symbol.asyncIterator]()
+  return Symbol.asyncIterator in input
+    ? input[Symbol.asyncIterator]()
     : input[Symbol.iterator]()
 }
 
@@ -247,8 +247,9 @@ export class TarReader
         for (;;) {
           await writer.ready
           if (stopped) return
-          const res =
-            head ? { value: head, done: false } : await input.next()
+          const res = head
+            ? { value: head, done: false }
+            : await input.next()
           head = undefined
           if (stopped) return
           if (res.done) return await writer.close()
@@ -340,10 +341,11 @@ export class TarReaderSync
     )
     this.#cursor = new EntryCursor(this.parser)
     this.#opt = opt
-    this.#input =
-      isUint8Array(input) ? [input].values()
-      : isArrayBuffer(input) ? [new Uint8Array(input)].values()
-      : input[Symbol.iterator]()
+    this.#input = isUint8Array(input)
+      ? [input].values()
+      : isArrayBuffer(input)
+        ? [new Uint8Array(input)].values()
+        : input[Symbol.iterator]()
   }
 
   readBody(entry: ReadEntrySync): Uint8Array | null {

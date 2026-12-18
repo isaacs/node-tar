@@ -45,9 +45,8 @@ const platform = process.platform === 'win32' ? 'win32' : 'posix'
 const codecs = zlibCodecs()
 
 /** Each member of the option type `T`, with `fs` and `cwd` optional. */
-export type Loose<T> =
-  T extends unknown ?
-    Omit<T, 'fs' | 'cwd'> &
+export type Loose<T> = T extends unknown
+  ? Omit<T, 'fs' | 'cwd'> &
       Partial<Pick<T, Extract<keyof T, 'fs' | 'cwd'>>>
   : never
 

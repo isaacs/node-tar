@@ -613,9 +613,9 @@ describe('Windows', () => {
     ]
     assert.throws(
       posix,
-      isWindows ?
-        { name: 'TypeError', message: 'cwd must be an absolute path' }
-      : { code: 'ENOENT' },
+      isWindows
+        ? { name: 'TypeError', message: 'cwd must be an absolute path' }
+        : { code: 'ENOENT' },
     )
   })
 })

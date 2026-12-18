@@ -1601,11 +1601,12 @@ describe('transform', () => {
       'Ω.txt',
     ].includes(basename(entry.path))
   const transform = (entry: ReadEntry) =>
-    wanted(entry) ?
-      new TransformStream<Uint8Array, Uint8Array>({
-        transform: (chunk, controller) => controller.enqueue(brace(chunk)),
-      })
-    : undefined
+    wanted(entry)
+      ? new TransformStream<Uint8Array, Uint8Array>({
+          transform: (chunk, controller) =>
+            controller.enqueue(brace(chunk)),
+        })
+      : undefined
   const transformSync = (entry: ReadEntrySync) =>
     wanted(entry) ? brace : undefined
 
@@ -1712,14 +1713,14 @@ describe('transform error', () => {
       '',
     ])
     const transform = (entry: ReadEntry) =>
-      entry.path !== 'x' ?
-        undefined
-      : new TransformStream<Uint8Array, Uint8Array>({
-          transform: (chunk, controller) => {
-            controller.enqueue(chunk)
-            controller.error(poop)
-          },
-        })
+      entry.path !== 'x'
+        ? undefined
+        : new TransformStream<Uint8Array, Uint8Array>({
+            transform: (chunk, controller) => {
+              controller.enqueue(chunk)
+              controller.error(poop)
+            },
+          })
     const warnings: unknown[][] = []
     await extract({
       cwd,
@@ -1750,11 +1751,11 @@ describe('an entry settles one time when its transform fails', () => {
   test('async', async () => {
     // This transform fails for each chunk.
     const transform = (entry: ReadEntry) =>
-      entry.path !== 'x' ?
-        undefined
-      : new TransformStream<Uint8Array, Uint8Array>({
-          transform: thrower(poop),
-        })
+      entry.path !== 'x'
+        ? undefined
+        : new TransformStream<Uint8Array, Uint8Array>({
+            transform: thrower(poop),
+          })
     const cwd = testdir({})
     const warnings: unknown[][] = []
     await extract({
@@ -1999,9 +2000,9 @@ describe('content that arrives in more than one chunk', () => {
     const input: AsyncIterable<Uint8Array> = {
       [Symbol.asyncIterator]: () => ({
         next: async () =>
-          i < chunks.length ?
-            { value: chunks[i++] as Uint8Array, done: false }
-          : { value: undefined, done: true },
+          i < chunks.length
+            ? { value: chunks[i++] as Uint8Array, done: false }
+            : { value: undefined, done: true },
         return: async () => {
           throw poop
         },

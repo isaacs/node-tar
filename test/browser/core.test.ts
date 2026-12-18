@@ -98,9 +98,8 @@ describe('create() to a stream', () => {
           const raw = new Uint8Array(
             await new Response(stream).arrayBuffer(),
           )
-          const plain =
-            gzip ?
-              new Uint8Array(
+          const plain = gzip
+            ? new Uint8Array(
                 await new Response(
                   new Blob([raw])
                     .stream()
@@ -383,9 +382,9 @@ test('extract() into a file system in memory', { timeout }, async () => {
       nodes[path] = {
         type: node.type,
         ...(node.target ? { target: node.target } : {}),
-        ...(node.chunks ?
-          { text: await new Blob(node.chunks as BlobPart[]).text() }
-        : {}),
+        ...(node.chunks
+          ? { text: await new Blob(node.chunks as BlobPart[]).text() }
+          : {}),
       }
     }
     return {

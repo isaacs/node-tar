@@ -10,7 +10,7 @@ import { win32Root } from './win32-path.js'
  */
 export const stripAbsolutePath = (path: string): [string, string] => {
   let roots = ''
-  for (let root; (root = win32Root(path)); ) {
+  for (let root; (root = win32Root(path));) {
     // Windows reads `//x/y/` as the root of `//x/y/z`. Remove only the
     // first slash, but remove all of `//?/c:/`.
     if (path.charAt(0) === '/' && path.slice(0, 4) !== '//?/') root = '/'

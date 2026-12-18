@@ -160,7 +160,7 @@ export const collect = async (
 ): Promise<Buffer> => {
   const parts: Uint8Array[] = []
   if (source instanceof ReadableStream) {
-    for (const reader = source.getReader(); ; ) {
+    for (const reader = source.getReader(); ;) {
       const { done, value } = await reader.read()
       if (done) break
       parts.push(value)

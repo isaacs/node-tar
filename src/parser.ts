@@ -181,12 +181,10 @@ export class Parser<E extends EntryData = EntryData> {
   get bodyRemain(): number {
     const chunk = this.#chunk
     const state = this.#state
-    return (
-        (state !== BODY && state !== IGNORE) ||
-          this.#queue.length ||
-          (chunk && this.#pos < chunk.length)
-      ) ?
-        0
+    return (state !== BODY && state !== IGNORE) ||
+      this.#queue.length ||
+      (chunk && this.#pos < chunk.length)
+      ? 0
       : this.#blockRemain
   }
 
@@ -477,9 +475,11 @@ export class Parser<E extends EntryData = EntryData> {
       // Other tar programs do not agree on which of two PAX headers,
       // or of two GNU long names, is the one to use.
       if (
-        type === 'NextFileHasLongPath' ? longPath !== undefined
-        : type === 'NextFileHasLongLinkpath' ? longLinkpath !== undefined
-        : type !== 'GlobalExtendedHeader' && this.#ex
+        type === 'NextFileHasLongPath'
+          ? longPath !== undefined
+          : type === 'NextFileHasLongLinkpath'
+            ? longLinkpath !== undefined
+            : type !== 'GlobalExtendedHeader' && this.#ex
       ) {
         this.#abort(`two ${type} entries for one entry`, header)
       }

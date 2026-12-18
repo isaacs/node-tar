@@ -36,8 +36,8 @@ describe('fixtures', () => {
         // This parser has no event for a meta entry.
         return meta ? [] : [[type, entry]]
       }
-      return type === 'meta' || type === 'nullBlock' || type === 'eof' ?
-          []
+      return type === 'meta' || type === 'nullBlock' || type === 'eof'
+        ? []
         : [ev]
     })
 
@@ -91,16 +91,17 @@ describe('fixtures', () => {
             JSON.parse(
               fs.readFileSync(resolve(parsedir, name), 'utf8'),
               (k, v) =>
-                /^[acm]time$/.test(k) && typeof v === 'string' ?
-                  new Date(v)
-                : v,
+                /^[acm]time$/.test(k) && typeof v === 'string'
+                  ? new Date(v)
+                  : v,
             ),
           )
           const opt: ParserOptions = {
             maxMetaEntrySize: maxMeta,
             strict,
-            filter:
-              filter ? (_, entry) => entry.size % 2 !== 0 : undefined,
+            filter: filter
+              ? (_, entry) => entry.size % 2 !== 0
+              : undefined,
           }
           for (const [how, chunks] of [
             ['all at once', [data]],
@@ -122,7 +123,7 @@ describe('events', () => {
     const p = new Parser()
     p.push(cat(file('a', 'hello'), file('empty'), EOA))
     const events: ParseEvent[] = []
-    for (let ev; (ev = p.next()); ) events.push(ev)
+    for (let ev; (ev = p.next());) events.push(ev)
     assert.match(events, [
       { type: 'entry', entry: { path: 'a', size: 5 } },
       { type: 'body', data: new Uint8Array(Buffer.from('hello')) },
@@ -157,7 +158,7 @@ describe('events', () => {
     p.push(data.subarray(0, 1000))
     p.push(data.subarray(1000))
     const bodies: Uint8Array[] = []
-    for (let ev; (ev = p.next()); ) {
+    for (let ev; (ev = p.next());) {
       if (ev.type === 'body') bodies.push(ev.data)
     }
     assert.deepEqual(
@@ -302,7 +303,7 @@ describe('position', () => {
     const p = new Parser()
     const at: [string, number][] = []
     const drain = () => {
-      for (let ev; (ev = p.next()); ) at.push([ev.type, p.position])
+      for (let ev; (ev = p.next());) at.push([ev.type, p.position])
     }
     for (const chunk of chunked(data, 512)) {
       p.push(chunk)
@@ -348,7 +349,7 @@ describe('skipBody', () => {
   const data = cat(file('a', 'x'.repeat(2000)), file('b', 'y'), EOA)
   const types = (p: Parser) => {
     const found: string[] = []
-    for (let ev; (ev = p.next()); ) found.push(ev.type)
+    for (let ev; (ev = p.next());) found.push(ev.type)
     return found
   }
 
@@ -416,7 +417,7 @@ describe('end of the archive', () => {
     const p = new Parser()
     p.push(cat(file('f'), EOA, file('after')))
     const types: string[] = []
-    for (let ev; (ev = p.next()); ) types.push(ev.type)
+    for (let ev; (ev = p.next());) types.push(ev.type)
     assert.deepEqual(types, ['entry', 'entryEnd', 'end'])
     const filler = new Uint8Array(64 * 1024).fill(1)
     for (let i = 0; i < 16; i++) {
@@ -434,7 +435,7 @@ describe('end of the archive', () => {
     const p = new Parser()
     p.push(cat(file('f'), EOA))
     const types: string[] = []
-    for (let ev; (ev = p.next()); ) types.push(ev.type)
+    for (let ev; (ev = p.next());) types.push(ev.type)
     assert.deepEqual(types, ['entry', 'entryEnd', 'end'])
   })
 
@@ -461,7 +462,7 @@ describe('end of the archive', () => {
     p.end()
     p.push(file('b'))
     const paths: string[] = []
-    for (let ev; (ev = p.next()); ) {
+    for (let ev; (ev = p.next());) {
       if (ev.type === 'entry') paths.push(ev.entry.path)
     }
     assert.deepEqual(paths, ['a'])
@@ -1200,7 +1201,7 @@ describe('bad archives', () => {
               if (chunk) p.push(chunk)
               else p.end()
               try {
-                for (let ev; (ev = p.next()); ) {
+                for (let ev; (ev = p.next());) {
                   if (ev.type === 'entry') paths.push(ev.entry.path)
                   assert.notEqual(ev.type, 'end')
                 }
@@ -1305,7 +1306,7 @@ describe('bad archives', () => {
       const p = new Parser({ onwarn: (_c, m) => warnings.push(m) })
       for (const chunk of chunks) p.push(chunk)
       p.end()
-      for (let ev, first = true; (ev = p.next()); ) {
+      for (let ev, first = true; (ev = p.next());) {
         if (ev.type === 'entry' && first) {
           ev.entry.invalid = invalid
           first = false

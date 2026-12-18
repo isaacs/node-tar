@@ -53,10 +53,7 @@ const uint32 = (
   a: number | undefined,
   b: number | undefined,
   c: number | undefined,
-) =>
-  a !== undefined ? a
-  : b !== undefined && b === b >>> 0 ? b
-  : c
+) => (a !== undefined ? a : b !== undefined && b === b >>> 0 ? b : c)
 
 /** The options that `UnpackBase` reads. */
 export type UnpackBaseOptions<E extends EntryData> = ReadOptions<E> &
@@ -139,9 +136,9 @@ export class UnpackBase<
     this.processUid = opt.processUid
     this.processGid = opt.processGid
     this.preserveOwner =
-      opt.preserveOwner === undefined && typeof opt.uid !== 'number' ?
-        opt.processUid === 0
-      : !!opt.preserveOwner
+      opt.preserveOwner === undefined && typeof opt.uid !== 'number'
+        ? opt.processUid === 0
+        : !!opt.preserveOwner
     this.forceChown = opt.forceChown === true
 
     this.maxDepth =
@@ -155,10 +152,11 @@ export class UnpackBase<
     this.chmod = !!opt.chmod
 
     // Without chmod, the umask of the process is not needed.
-    this.processUmask =
-      !this.chmod ? 0
-      : typeof opt.processUmask === 'number' ? opt.processUmask
-      : 0o22
+    this.processUmask = !this.chmod
+      ? 0
+      : typeof opt.processUmask === 'number'
+        ? opt.processUmask
+        : 0o22
     this.umask =
       typeof opt.umask === 'number' ? opt.umask : this.processUmask
     this.dmode = opt.dmode || 0o777 & ~this.umask
@@ -449,15 +447,15 @@ export class UnpackBase<
       (typeof this.gid === 'number' && this.gid !== this.processGid)
     const uid = uint32(this.uid, entry.uid, this.processUid)
     const gid = uint32(this.gid, entry.gid, this.processGid)
-    return doChown && typeof uid === 'number' && typeof gid === 'number' ?
-        { uid, gid }
+    return doChown && typeof uid === 'number' && typeof gid === 'number'
+      ? { uid, gid }
       : undefined
   }
 
   /** The times to set on the entry, if it needs them. */
   times(entry: E): { atime: Date; mtime: Date } | undefined {
-    return entry.mtime && !this.noMtime ?
-        { atime: entry.atime || new Date(), mtime: entry.mtime }
+    return entry.mtime && !this.noMtime
+      ? { atime: entry.atime || new Date(), mtime: entry.mtime }
       : undefined
   }
 
@@ -490,8 +488,8 @@ export class UnpackBase<
    */
   linkParts(entry: E, absolute: string): string[] {
     const linkpath = String(entry.linkpath)
-    return entry.type === 'Link' ?
-        linkpath.split('/')
+    return entry.type === 'Link'
+      ? linkpath.split('/')
       : relative(
           this.cwd,
           this.resolve(this.dirname(absolute), linkpath),
@@ -693,8 +691,9 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
           await fs.chmod(absolute, entry.mode)
         }
       } else if (absolute !== cwd) {
-        if (st.isDirectory()) await fs.rmdir(absolute)
-        else await this.#unlink(absolute)
+        await (st.isDirectory()
+          ? fs.rmdir(absolute)
+          : this.#unlink(absolute))
       }
     }
 
@@ -705,11 +704,9 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
     else {
       await this.#ensureNoSymlink(this.linkParts(entry, absolute))
       const linkpath = String(entry.linkpath)
-      if (entry.type === 'Link') {
-        await fs.link(this.resolve(cwd, linkpath), absolute)
-      } else {
-        await fs.symlink(linkpath, absolute)
-      }
+      await (entry.type === 'Link'
+        ? fs.link(this.resolve(cwd, linkpath), absolute)
+        : fs.symlink(linkpath, absolute))
     }
     await this.#ensureNoSymlink(this.parentParts(absolute))
   }
@@ -823,7 +820,7 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
       let writing: Promise<void> | undefined
       let failed: { error: unknown } | undefined
       try {
-        for (let part; (part = await next()); ) {
+        for (let part; (part = await next());) {
           await writing
           if (failed) break
           writing = handle.write(part).then(
@@ -852,7 +849,7 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
     }
     const feed = (async () => {
       try {
-        for (let part; (part = await next()); ) await writer.write(part)
+        for (let part; (part = await next());) await writer.write(part)
         await writer.close()
       } catch (er) {
         await stop(er)

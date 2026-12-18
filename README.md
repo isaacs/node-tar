@@ -1436,7 +1436,7 @@ const pack = new Pack()
 
 const parser = new Parser()
 const read = () => {
-  for (let ev; (ev = parser.next()); ) {
+  for (let ev; (ev = parser.next());) {
     if (ev.type === 'entry') {
       console.log('entry', ev.entry.path, ev.entry.size)
     } else if (ev.type === 'body') {

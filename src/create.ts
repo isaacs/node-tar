@@ -36,7 +36,7 @@ const writeAll = async (
   length: number,
   position: number,
 ) => {
-  for (let off = 0; off < length; ) {
+  for (let off = 0; off < length;) {
     off += (await handle.write(buf, off, length - off, position + off))
       .bytesWritten
   }
@@ -81,7 +81,7 @@ export const writeChunksSync = (
   const batch = new Uint8Array(BATCH)
   let used = 0
   const write = (buf: Uint8Array, length: number) => {
-    for (let off = 0; off < length; ) {
+    for (let off = 0; off < length;) {
       off += fs.writeSync(fd, buf, off, length - off, position + off)
     }
     position += length

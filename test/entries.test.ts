@@ -576,7 +576,7 @@ describe('poll and fill', () => {
     assert.equal(reader.poll(), undefined)
     await reader.fill()
     const paths: string[] = []
-    for (let entry; (entry = reader.poll()); ) paths.push(entry.path)
+    for (let entry; (entry = reader.poll());) paths.push(entry.path)
     assert.deepEqual(paths, paths)
     // The parser found the end marker.
     assert.equal(reader.poll(), null)

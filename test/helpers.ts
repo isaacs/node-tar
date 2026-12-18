@@ -77,9 +77,7 @@ export const rootOf = (path: string) =>
  * made with `mode`. Windows keeps only the write permission.
  */
 export const statMode = (mode: number) =>
-  !isWindows ? mode
-  : mode & 0o200 ? 0o666
-  : 0o444
+  !isWindows ? mode : mode & 0o200 ? 0o666 : 0o444
 
 /**
  * The target that `readlink` gives for a symbolic link that was made
@@ -198,7 +196,7 @@ export const parse = (chunks: Uint8Array[], opt: ParserOptions = {}) => {
   })
   const decoder = new TextDecoder()
   const drain = () => {
-    for (let ev; (ev = parser.next()); ) {
+    for (let ev; (ev = parser.next());) {
       const last = found[found.length - 1]
       if (ev.type === 'end') ends++
       else if (ev.type === 'entry') {
@@ -236,8 +234,8 @@ export const countedSource = (chunks: Uint8Array[]) => {
     next: async (): Promise<IteratorResult<Uint8Array, undefined>> => {
       state.pulls++
       const value = chunks[i++]
-      return value ?
-          { value, done: false }
+      return value
+        ? { value, done: false }
         : { value: undefined, done: true }
     },
     return: async (): Promise<IteratorResult<Uint8Array, undefined>> => {
@@ -336,14 +334,18 @@ export const hookFs = (hooks: Partial<Record<FsOp, Fn>> = {}) => {
   }
   const a = <K extends PathOp>(op: K) =>
     (async (...args: unknown[]) =>
-      before(op, ...args) ? undefined : (
-        (nodeFsPromises[op] as Fn)(...args)
-      )) as (typeof nodeFsPromises)[K]
+      before(op, ...args)
+        ? undefined
+        : (nodeFsPromises[op] as Fn)(
+            ...args,
+          )) as (typeof nodeFsPromises)[K]
   const s = <K extends PathOp>(op: K) =>
     ((...args: unknown[]) =>
-      before(op, ...args) ? undefined : (
-        (nodeFs[`${op}Sync`] as Fn)(...args)
-      )) as (typeof nodeFs)[`${K}Sync`]
+      before(op, ...args)
+        ? undefined
+        : (nodeFs[`${op}Sync`] as Fn)(
+            ...args,
+          )) as (typeof nodeFs)[`${K}Sync`]
 
   const fs: ExtractFS & TarFS = {
     constants: nodeFs.constants,
@@ -403,9 +405,9 @@ export const hookFs = (hooks: Partial<Record<FsOp, Fn>> = {}) => {
       return nodeFs.readSync(fd, buf, off, len, pos)
     },
     writeSync: (fd, data) =>
-      before('write', paths.get(fd), data) ? 0 : (
-        nodeFs.writeSync(fd, data)
-      ),
+      before('write', paths.get(fd), data)
+        ? 0
+        : nodeFs.writeSync(fd, data),
     futimesSync: (fd, atime, mtime) => {
       if (!before('futimes', paths.get(fd), atime, mtime)) {
         nodeFs.futimesSync(fd, atime, mtime)
@@ -461,9 +463,8 @@ export const runExtract = async (
   const onwarn = (code: string, message: string, data: WarnData) => {
     warnings.push([code, message, data])
   }
-  const { fs, fsSync, calls } =
-    hooks ?
-      hookFs(hooks)
+  const { fs, fsSync, calls } = hooks
+    ? hookFs(hooks)
     : { fs: nodeFsPromises, fsSync: nodeFs, calls: [] }
   if (mode === 'sync') extractSync({ onwarn, ...opt, fs: fsSync, input })
   else await extract({ onwarn, ...opt, fs, input })

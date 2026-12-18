@@ -23,10 +23,12 @@ const bzip2 = await import(name).then(
 // load it. Bun loads it, and the process ends with a segmentation
 // fault at the first call.
 const skip =
-  'Bun' in globalThis ? 'the node-bzip2 addon makes Bun crash'
-  : 'Deno' in globalThis ? 'Deno cannot load the node-bzip2 addon'
-  : !bzip2 &&
-    'the node-bzip2 addon is not built: npm install-scripts approve node-bzip2'
+  'Bun' in globalThis
+    ? 'the node-bzip2 addon makes Bun crash'
+    : 'Deno' in globalThis
+      ? 'Deno cannot load the node-bzip2 addon'
+      : !bzip2 &&
+        'the node-bzip2 addon is not built: npm install-scripts approve node-bzip2'
 
 const whole = (fn: (data: Uint8Array) => Promise<Uint8Array>) => {
   const parts: Uint8Array[] = []

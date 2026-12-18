@@ -53,9 +53,9 @@ test('no constants gives w', () => {
 test('the constants of Node fit', () => {
   for (const { constants } of [nodeFs, nodeFsPromises]) {
     const expect =
-      typeof constants.O_NOFOLLOW === 'number' ?
-        constants.O_NOFOLLOW | write
-      : 'w'
+      typeof constants.O_NOFOLLOW === 'number'
+        ? constants.O_NOFOLLOW | write
+        : 'w'
     assert.equal(writeFlags(constants, false)(1), expect)
   }
 })

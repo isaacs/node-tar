@@ -389,12 +389,10 @@ const cksums: Variant[] = (
     ['wrong', s => octal(s + 1, 7) + ' '],
   ] as [string, (s: number, signed: number) => string][]
 )
-  .map(
-    ([label, cksum]): Variant => ({
-      label: `checksum: ${label}`,
-      h: { cksum },
-    }),
-  )
+  .map(([label, cksum]): Variant => ({
+    label: `checksum: ${label}`,
+    h: { cksum },
+  }))
   .concat({
     label: 'checksum: the signed sum, with a base-256 mode',
     h: {
@@ -570,7 +568,7 @@ const ours = ({ data }: Case): Listing => {
   parser.push(data)
   parser.end()
   try {
-    for (let ev; (ev = parser.next()); ) {
+    for (let ev; (ev = parser.next());) {
       if (ev.type === 'entry') paths.push(trim(ev.entry.path))
     }
   } catch {
@@ -592,8 +590,9 @@ type Tool = { version: string; list: () => Listing[] }
 
 const tarTool = (name: RegExp): Tool | undefined => {
   const cmd = ['tar', 'bsdtar', 'gtar'].find(c => name.test(version(c)))
-  return cmd === undefined ? undefined : (
-      {
+  return cmd === undefined
+    ? undefined
+    : {
         version: version(cmd),
         list: () =>
           cases.map(({ data }) => {
@@ -607,7 +606,6 @@ const tarTool = (name: RegExp): Tool | undefined => {
             }
           }),
       }
-    )
 }
 
 // `tarfile` stops with no error at a header that it cannot read. The
@@ -633,8 +631,9 @@ for f in sys.argv[1:]:
 
 const python = (): Tool | undefined => {
   const cmd = ['python3', 'python'].find(c => /Python 3/.test(version(c)))
-  return cmd === undefined ? undefined : (
-      {
+  return cmd === undefined
+    ? undefined
+    : {
         version: version(cmd),
         list: () => {
           const dir = testdir()
@@ -653,7 +652,6 @@ const python = (): Tool | undefined => {
             })
         },
       }
-    )
 }
 
 const tools: Record<string, () => Tool | undefined> = {

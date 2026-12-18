@@ -709,12 +709,12 @@ describe('hardening', () => {
         const name = /^c:\/f\.DELETE\.[0-9a-f]{32}$/
         assert.match<unknown>(
           calls,
-          platform === 'posix' ?
-            [['unlink', '/f']]
-          : [
-              ['rename', 'c:/f', name],
-              ['unlink', name],
-            ],
+          platform === 'posix'
+            ? [['unlink', '/f']]
+            : [
+                ['rename', 'c:/f', name],
+                ['unlink', name],
+              ],
         )
       })
     }

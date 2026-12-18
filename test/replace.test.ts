@@ -608,9 +608,9 @@ describe('the archive is read in chunks, without the bodies', () => {
           const handle = await fs.open(...a)
           return {
             read: async (buf, off, length, position) =>
-              position === 0 ?
-                handle.read(buf, off, length, position)
-              : { bytesRead: 0 },
+              position === 0
+                ? handle.read(buf, off, length, position)
+                : { bytesRead: 0 },
             write: (...w) => handle.write(...w),
             close: () => handle.close(),
             stat: () => handle.stat(),
@@ -619,9 +619,9 @@ describe('the archive is read in chunks, without the bodies', () => {
       },
       sync: {
         readSync: (fd, buf, off, length, position) =>
-          position === 0 ?
-            nodeFs.readSync(fd, buf, off, length, position)
-          : 0,
+          position === 0
+            ? nodeFs.readSync(fd, buf, off, length, position)
+            : 0,
       },
     }
     await mode.replace({ file, cwd }, ['new.txt'], over)

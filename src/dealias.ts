@@ -42,37 +42,39 @@ export type AliasOf<K> = {
  * For each option `K` of `T`, an object type that requires the option
  * or one of its aliases.
  */
-export type RequiredOption<T, K extends keyof T> =
-  [K] extends [never] ? unknown
+export type RequiredOption<T, K extends keyof T> = [K] extends [never]
+  ? unknown
   : // A function type for each option, to make an intersection.
-  (
-    K extends unknown ?
-      (x: {
-        // A union: one object type for each name of the option.
-        v: { [N in K | AliasOf<K>]: { [P in N]: T[K] } }[K | AliasOf<K>]
-      }) => void
+    (
+        K extends unknown
+          ? (x: {
+              // A union: one object type for each name of the option.
+              v: { [N in K | AliasOf<K>]: { [P in N]: T[K] } }[
+                | K
+                | AliasOf<K>]
+            }) => void
+          : never
+      ) extends (x: infer I extends { v: unknown }) => void
+    ? I['v']
     : never
-  ) extends (x: infer I extends { v: unknown }) => void ?
-    I['v']
-  : never
 
 /**
  * The option type `T` of a command, and the aliases of its options.
  * An alias has the type of its option. An option that `T` requires
  * can be given with its name or with an alias.
  */
-export type WithAliases<T> =
-  T extends unknown ?
-    Omit<T, Aliased> &
+export type WithAliases<T> = T extends unknown
+  ? Omit<T, Aliased> &
       Partial<Pick<T, keyof T & Aliased>> & {
-        [A in keyof Aliases as Aliases[A] extends keyof T ? A
-        : never]?: T[Aliases[A] & keyof T]
-      } & ('chmod' extends keyof T ?
-        {
-          /** `noChmod: false` is `chmod: true`, if `chmod` is not set. */
-          noChmod?: boolean
-        }
-      : unknown) &
+        [
+          A in keyof Aliases as Aliases[A] extends keyof T ? A : never
+        ]?: T[Aliases[A] & keyof T]
+      } & ('chmod' extends keyof T
+        ? {
+            /** `noChmod: false` is `chmod: true`, if `chmod` is not set. */
+            noChmod?: boolean
+          }
+        : unknown) &
       RequiredOption<
         T,
         // The options that `T` must have.

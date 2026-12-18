@@ -114,9 +114,9 @@ export class Pax implements HeaderData {
     const v = typeof r === 'object' ? r.getTime() / 1000 : r
     const s =
       ' ' +
-      (field === 'dev' || field === 'ino' || field === 'nlink' ?
-        'SCHILY.'
-      : '') +
+      (field === 'dev' || field === 'ino' || field === 'nlink'
+        ? 'SCHILY.'
+        : '') +
       field +
       '=' +
       v +
