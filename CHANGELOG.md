@@ -88,6 +88,12 @@
   such as `.\.`, which has only dots and backslashes. Before, the
   check read that name as `.` parts, so an archive could make a link
   that resolves outside of the extraction directory.
+- Write all of the data of a file when a write call stops before the
+  end of the data, such as at the file size limit of the process on
+  Linux. Before, the extraction ended with no error, and the file
+  did not have all of its data. A custom `fs` that gives a
+  `bytesWritten` count less than the length of the data gets a
+  write call for the remaining data. A count of 0 is an `EIO` error.
 
 ## 8.0
 

@@ -762,7 +762,7 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
       // became a symbolic link before the open.
       await this.#ensureNoSymlink(this.parentParts(absolute))
       if (reader) await this.#pipe(entry, body, reader, handle)
-      else for (const part of body) await handle.write(part)
+      else for (const part of body) await writeAll(handle, part)
 
       // Use the open file, so that a symbolic link that replaced the
       // path is not followed. If that fails, use the path.
@@ -823,7 +823,7 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
         for (let part; (part = await next());) {
           await writing
           if (failed) break
-          writing = handle.write(part).then(
+          writing = writeAll(handle, part).then(
             () => {},
             error => {
               failed = { error }
@@ -859,7 +859,7 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
       for (;;) {
         const { done, value } = await out.read()
         if (done) break
-        await handle.write(value)
+        await writeAll(handle, value)
       }
     } catch (er) {
       await stop(er)
@@ -868,6 +868,33 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
     // entry is read.
     await feed
     if (failed) throw failed.error
+  }
+}
+
+// The number of bytes of the data that one write call wrote. A
+// write can stop before the end of the data, for example at the
+// file size limit of the process. A file system that gives no
+// count wrote all of the data.
+const written = (n: unknown, data: Uint8Array): number => {
+  if (typeof n !== 'number' || n >= data.length) return data.length
+  if (n > 0) return n
+  throw Object.assign(new Error('write made no progress'), {
+    code: 'EIO',
+  })
+}
+
+// Write all of the data to the file.
+const writeAll = async (
+  handle: { write(data: Uint8Array): Promise<unknown> },
+  data: Uint8Array,
+): Promise<void> => {
+  for (;;) {
+    const res = (await handle.write(data)) as
+      | { bytesWritten?: unknown }
+      | undefined
+    const n = written(res?.bytesWritten, data)
+    if (n === data.length) return
+    data = data.subarray(n)
   }
 }
 
@@ -1031,7 +1058,12 @@ export class UnpackSync extends UnpackBase<
           throw this.fail(er)
         }
         if (!part) break
-        fs.writeSync(fd, tx ? tx(part) : part)
+        let data = tx ? tx(part) : part
+        for (;;) {
+          const n = written(fs.writeSync(fd, data), data)
+          if (n === data.length) break
+          data = data.subarray(n)
+        }
       }
 
       // Use the open file, so that a symbolic link that replaced the

@@ -46,6 +46,10 @@ export type ExtractStats = {
 
 /** The subset of a `FileHandle` that the extraction uses. */
 export type ExtractFileHandle = {
+  /**
+   * If the result has a `bytesWritten` number that is less than the
+   * length of the data, the extraction writes the remaining data.
+   */
   write(data: Uint8Array): Promise<unknown>
   utimes(atime: Date, mtime: Date): Promise<void>
   chown(uid: number, gid: number): Promise<void>
@@ -90,6 +94,10 @@ export type ExtractFSSync = {
   /** Without it, the flag of `openSync` is `'w'`. */
   constants?: OpenConstants
   openSync(path: string, flags: string | number, mode: number): number
+  /**
+   * Returns the number of bytes written. If it is less than the
+   * length of the data, the extraction writes the remaining data.
+   */
   writeSync(fd: number, data: Uint8Array): number
   futimesSync(fd: number, atime: Date, mtime: Date): void
   fchownSync(fd: number, uid: number, gid: number): void

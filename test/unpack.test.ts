@@ -3233,3 +3233,98 @@ test('each form of one path is one reserved path', async () => {
   }
   assert.deepEqual(bad, ['', '', '', ''])
 })
+
+// GHSA-chm8-5wf2-8h5g
+describe('a write that stops before the end of the data', () => {
+  const content = new Uint8Array(8192).map((_, i) => i % 251)
+  const head = { path: 'f', type: 'File', size: content.length } as const
+  const data = makeTar([head, content, '', ''])
+  // The first input has the body in one piece with the header. The
+  // second one gives the body to the extraction in parts.
+  const inputs = {
+    whole: [data],
+    parts: [data.subarray(0, 1024), data.subarray(1024)],
+  }
+  // Each write call writes no more than `max` bytes.
+  const shortFs = (max: number) => {
+    const short: ExtractFS = {
+      ...fs,
+      open: async (...args) => {
+        const handle = await nodeFsPromises.open(...args)
+        return {
+          write: d => handle.write(d.subarray(0, max)),
+          utimes: (a, m) => handle.utimes(a, m),
+          chown: (u, g) => handle.chown(u, g),
+          close: () => handle.close(),
+        }
+      },
+    }
+    const shortSync: ExtractFSSync = {
+      ...fsSync,
+      writeSync: (fd, d) => nodeFs.writeSync(fd, d.subarray(0, max)),
+    }
+    return { short, shortSync }
+  }
+  const same = (chunk: Uint8Array) => chunk
+  const transform = () =>
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform: (chunk, controller) => controller.enqueue(chunk),
+    })
+
+  for (const [name, input] of Object.entries(inputs)) {
+    for (const mode of modes) {
+      for (const tx of [false, true]) {
+        const title = `${name} ${mode}${tx ? ' transform' : ''}`
+        test(`the remaining data is written, ${title}`, async () => {
+          const cwd = testdir({})
+          const { short, shortSync } = shortFs(1000)
+          const opt = { cwd, strict: true, input }
+          if (mode === 'sync') {
+            extractSync({
+              ...opt,
+              fs: shortSync,
+              ...(tx ? { transform: () => same } : {}),
+            })
+          } else {
+            await extract({
+              ...opt,
+              fs: short,
+              ...(tx ? { transform } : {}),
+            })
+          }
+          assert.deepEqual(
+            new Uint8Array(nodeFs.readFileSync(cwd + '/f')),
+            content,
+          )
+        })
+
+        test(`a write of no bytes is an error, ${title}`, async () => {
+          const cwd = testdir({})
+          const { short, shortSync } = shortFs(0)
+          const opt = { cwd, strict: true, input }
+          const expect = { code: 'EIO' }
+          if (mode === 'sync') {
+            assert.throws(
+              () =>
+                extractSync({
+                  ...opt,
+                  fs: shortSync,
+                  ...(tx ? { transform: () => same } : {}),
+                }),
+              expect,
+            )
+          } else {
+            await assert.rejects(
+              extract({
+                ...opt,
+                fs: short,
+                ...(tx ? { transform } : {}),
+              }),
+              expect,
+            )
+          }
+        })
+      }
+    }
+  }
+})
