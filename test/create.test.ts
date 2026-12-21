@@ -804,6 +804,13 @@ describe('the archive file', () => {
       assert.equal(data.length, 512 * 5 + 21504)
     })
 
+    test(`a write that writes no bytes: ${name}`, async () => {
+      const out = resolve(testdir(), 'out.tar')
+      const { open, over } = tracked(outOver(out, () => 0))
+      await assert.rejects(run(out, over), { code: 'EIO' })
+      assert.equal(open.size, 0)
+    })
+
     test(`write fails: ${name}`, async () => {
       const out = resolve(testdir(), 'out.tar')
       for (const maxReadSize of [undefined, 512]) {

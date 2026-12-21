@@ -30,6 +30,16 @@ const check = (opt: { file?: string; fs?: unknown }, files: unknown[]) => {
   }
 }
 
+// The count of bytes that one write call wrote. A write that
+// writes no bytes is an error, because the next call would do the
+// same.
+const progress = (n: number): number => {
+  if (n > 0) return n
+  throw Object.assign(new Error('write made no progress'), {
+    code: 'EIO',
+  })
+}
+
 const writeAll = async (
   handle: CreateFileHandle,
   buf: Uint8Array,
@@ -37,8 +47,10 @@ const writeAll = async (
   position: number,
 ) => {
   for (let off = 0; off < length;) {
-    off += (await handle.write(buf, off, length - off, position + off))
-      .bytesWritten
+    off += progress(
+      (await handle.write(buf, off, length - off, position + off))
+        .bytesWritten,
+    )
   }
 }
 
@@ -82,7 +94,9 @@ export const writeChunksSync = (
   let used = 0
   const write = (buf: Uint8Array, length: number) => {
     for (let off = 0; off < length;) {
-      off += fs.writeSync(fd, buf, off, length - off, position + off)
+      off += progress(
+        fs.writeSync(fd, buf, off, length - off, position + off),
+      )
     }
     position += length
   }

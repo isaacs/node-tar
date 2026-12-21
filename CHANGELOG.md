@@ -94,6 +94,9 @@
   did not have all of its data. A custom `fs` that gives a
   `bytesWritten` count less than the length of the data gets a
   write call for the remaining data. A count of 0 is an `EIO` error.
+- `create()`, `replace()`, and `update()` with the `file` option end
+  with an `EIO` error when a write call writes no bytes. Before, they
+  did the same call again with no end.
 
 ## 8.0
 
