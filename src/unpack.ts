@@ -2,7 +2,12 @@ import { SymlinkError } from './symlink-error.js'
 import type { EntryTypeName } from './types.js'
 import * as wc from './winchars.js'
 import { TarReader, TarReaderSync } from './entries.js'
-import type { ExtractFS, ExtractFSSync, ExtractStats } from './fs.js'
+import type {
+  ExtractFileHandle,
+  ExtractFS,
+  ExtractFSSync,
+  ExtractStats,
+} from './fs.js'
 import { mkdir, mkdirSync, type MkdirOptions } from './mkdir.js'
 import {
   countOption,
@@ -38,6 +43,10 @@ const DEFAULT_MAX_DEPTH = 1024
 // Longer than any path that a supported platform can create.
 const MAX_PATH_LENGTH = 32768
 const DEFAULT_JOBS = 16
+// The content of a file that arrives in parts is written when the
+// parts have this number of bytes, or this number of parts.
+const BATCH = 256 * 1024
+const BATCH_PARTS = 64
 
 const fileTypes = new Set<EntryTypeName>([
   'File',
@@ -797,7 +806,7 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
     entry: ReadEntry,
     body: Uint8Array[],
     reader: TarReader,
-    handle: { write(data: Uint8Array): Promise<unknown> },
+    handle: Pick<ExtractFileHandle, 'write' | 'writev'>,
   ): Promise<void> {
     let i = 0
     const next = async (): Promise<Uint8Array | null> => {
@@ -816,23 +825,39 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
 
     const tx = this.opt.transform?.(entry)
     if (!tx) {
-      // Write one part while the next part is read.
+      // Put parts together for each write, so that the number of
+      // write calls does not depend on the size of the input chunks.
+      // Write one batch while the next batch is read. If the archive
+      // cannot be read, the parts that were read are written first.
       let writing: Promise<void> | undefined
       let failed: { error: unknown } | undefined
-      try {
-        for (let part; (part = await next());) {
-          await writing
-          if (failed) break
-          writing = writeAll(handle, part).then(
-            () => {},
-            error => {
-              failed = { error }
-            },
-          )
+      let unread: { error: unknown } | undefined
+      let parts: Uint8Array[] = []
+      let size = 0
+      for (;;) {
+        const part = await next().catch((error: unknown) => {
+          unread = { error }
+          return null
+        })
+        if (part) {
+          parts.push(part)
+          size += part.length
+          if (size < BATCH && parts.length < BATCH_PARTS) continue
         }
-      } finally {
         await writing
+        if (failed) break
+        writing = writeParts(handle, parts).then(
+          () => {},
+          error => {
+            failed = { error }
+          },
+        )
+        if (!part) break
+        parts = []
+        size = 0
       }
+      await writing
+      if (unread) throw unread.error
       if (failed) throw failed.error
       return
     }
@@ -878,9 +903,36 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
 const written = (n: unknown, data: Uint8Array): number => {
   if (typeof n !== 'number' || n >= data.length) return data.length
   if (n > 0) return n
-  throw Object.assign(new Error('write made no progress'), {
-    code: 'EIO',
-  })
+  throw noProgress()
+}
+
+const noProgress = () =>
+  Object.assign(new Error('write made no progress'), { code: 'EIO' })
+
+// Write all of the parts to the file, with one call if the handle
+// has `writev`. If that call stops before the end of the data, write
+// each part that remains.
+const writeParts = async (
+  handle: Pick<ExtractFileHandle, 'write' | 'writev'>,
+  parts: Uint8Array[],
+): Promise<void> => {
+  let done = 0
+  if (parts.length > 1 && handle.writev) {
+    const res = (await handle.writev(parts)) as
+      | { bytesWritten?: unknown }
+      | undefined
+    const n = res?.bytesWritten
+    // A file system that gives no count wrote all of the data.
+    done = typeof n === 'number' && n >= 0 ? n : Infinity
+    if (!done) throw noProgress()
+  }
+  for (const part of parts) {
+    if (done >= part.length) done -= part.length
+    else {
+      await writeAll(handle, done ? part.subarray(done) : part)
+      done = 0
+    }
+  }
 }
 
 // Write all of the data to the file.

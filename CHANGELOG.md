@@ -97,6 +97,12 @@
 - `create()`, `replace()`, and `update()` with the `file` option end
   with an `EIO` error when a write call writes no bytes. Before, they
   did the same call again with no end.
+- `extract()` writes the content of a file that arrives in more than
+  one input chunk in batches of about 256 KiB, with one `writev` call
+  for each batch. Before, each part of each input chunk was one write
+  call, so input in small chunks was slow. The handle of a custom
+  `ExtractFS` can have a `writev` function. If it has none, each part
+  is one `write` call, as before.
 
 ## 8.0
 

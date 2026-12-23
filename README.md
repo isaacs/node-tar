@@ -262,13 +262,13 @@ has the signature of the function of the same name in
 `node:fs/promises`. For a sync command, it is the function of
 `node:fs`. A command calls only the functions in its type.
 
-| Type        | Commands                                                        | Functions                                                                                                                                                                                                           |
-| ----------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TarFS`     | `list()` and `extract()` with `file`, and an `@archive` operand | `open(path, 'r')`. The handle has `read`, `stat`, and `close`.                                                                                                                                                      |
-| `ExtractFS` | `extract()`                                                     | `open`, `stat`, `lstat`, `mkdir`, `chmod`, `chown`, `lchown`, `utimes`, `lutimes`, `rmdir`, `unlink`, `rename`, `link`, `symlink`. The handle has `write`, `utimes`, `chown`, and `close`. `constants` is optional. |
-| `CreateFS`  | `create()`                                                      | `open`, `lstat`, `stat`, `readdir`, `readlink`. The handle has `read`, `write`, `stat`, and `close`. `lstat`, `stat`, and `stat` of the handle can get the option `{ bigint: true }`.                               |
-| `ReplaceFS` | `replace()`, `update()`                                         | The same as `CreateFS`. `open` gets the flags `'r+'`, `'w+'`, and `'r'`.                                                                                                                                            |
-| `DeleteFS`  | `delete()`                                                      | `TarFS` and `CreateFS`, and `rename` and `unlink`. `chmod` is optional.                                                                                                                                             |
+| Type        | Commands                                                        | Functions                                                                                                                                                                                                                                       |
+| ----------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TarFS`     | `list()` and `extract()` with `file`, and an `@archive` operand | `open(path, 'r')`. The handle has `read`, `stat`, and `close`.                                                                                                                                                                                  |
+| `ExtractFS` | `extract()`                                                     | `open`, `stat`, `lstat`, `mkdir`, `chmod`, `chown`, `lchown`, `utimes`, `lutimes`, `rmdir`, `unlink`, `rename`, `link`, `symlink`. The handle has `write`, `utimes`, `chown`, and `close`. `writev` of the handle and `constants` are optional. |
+| `CreateFS`  | `create()`                                                      | `open`, `lstat`, `stat`, `readdir`, `readlink`. The handle has `read`, `write`, `stat`, and `close`. `lstat`, `stat`, and `stat` of the handle can get the option `{ bigint: true }`.                                                           |
+| `ReplaceFS` | `replace()`, `update()`                                         | The same as `CreateFS`. `open` gets the flags `'r+'`, `'w+'`, and `'r'`.                                                                                                                                                                        |
+| `DeleteFS`  | `delete()`                                                      | `TarFS` and `CreateFS`, and `rename` and `unlink`. `chmod` is optional.                                                                                                                                                                         |
 
 The sync types are `TarFSSync`, `ExtractFSSync`, `CreateFSSync`,
 `ReplaceFSSync`, and `DeleteFSSync`. They have the functions of `node:fs` that work on a
@@ -284,6 +284,10 @@ Notes for an `ExtractFS`:
   `O_NOFOLLOW`, then `open` gets a number as its flag. With
   `O_NOFOLLOW`, `open` does not follow a symbolic link at the path.
   Without `constants`, the flag is `'w'`.
+- `extract()` writes the content of a file that arrives in more than
+  one input chunk in batches of about 256 KiB. If the handle has
+  `writev`, each batch is one call with an array of `Uint8Array`
+  parts. If not, each part is one `write` call.
 - `chown` and `lchown` are called only when the options set an owner.
   `chmod` is called only with the `chmod` option. `rename` is called
   only with `platform: 'win32'`.

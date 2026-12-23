@@ -51,6 +51,13 @@ export type ExtractFileHandle = {
    * length of the data, the extraction writes the remaining data.
    */
   write(data: Uint8Array): Promise<unknown>
+  /**
+   * Write the parts in sequence at the current position. If the
+   * handle has it, the extraction writes the parts of a file with
+   * one call. The result is as for `write`, with the count of all
+   * the parts.
+   */
+  writev?(data: Uint8Array[]): Promise<unknown>
   utimes(atime: Date, mtime: Date): Promise<void>
   chown(uid: number, gid: number): Promise<void>
   close(): Promise<void>

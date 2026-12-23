@@ -3328,3 +3328,140 @@ describe('a write that stops before the end of the data', () => {
     }
   }
 })
+
+describe('a file that arrives in parts is written in batches', () => {
+  // Extract one file from input chunks of `chunk` bytes. `writev`
+  // gets the handle and the parts, and gives the result of the call.
+  // Returns the number of parts of each `writev` call, the number of
+  // `write` calls, and the content of the file.
+  const run = async (
+    size: number,
+    chunk: number,
+    writev?: (
+      handle: nodeFsPromises.FileHandle,
+      parts: Uint8Array[],
+    ) => Promise<unknown>,
+  ) => {
+    const content = new Uint8Array(size).map((_, i) => i % 251)
+    const data = makeTar([
+      { path: 'f', type: 'File', size },
+      content,
+      '',
+      '',
+    ])
+    const input: Uint8Array[] = []
+    for (let i = 0; i < data.length; i += chunk) {
+      input.push(data.subarray(i, i + chunk))
+    }
+    const calls: number[] = []
+    let writes = 0
+    const cwd = testdir({})
+    const batchFs: ExtractFS = {
+      ...fs,
+      open: async (...args) => {
+        const handle = await nodeFsPromises.open(...args)
+        return {
+          write: d => {
+            writes++
+            return handle.write(d)
+          },
+          ...(writev
+            ? {
+                writev: (parts: Uint8Array[]) => {
+                  calls.push(parts.length)
+                  return writev(handle, parts)
+                },
+              }
+            : {}),
+          utimes: (a, m) => handle.utimes(a, m),
+          chown: (u, g) => handle.chown(u, g),
+          close: () => handle.close(),
+        }
+      },
+    }
+    await extract({ cwd, strict: true, input, fs: batchFs })
+    const file = new Uint8Array(nodeFs.readFileSync(cwd + '/f'))
+    return { calls, writes, same: Buffer.compare(file, content) === 0 }
+  }
+  const all = (handle: nodeFsPromises.FileHandle, parts: Uint8Array[]) =>
+    handle.writev(parts)
+
+  test('the parts of a small file are one call', async () => {
+    // The first chunk and the last chunk have 512 bytes of the body.
+    assert.deepEqual(await run(8192, 1024, all), {
+      calls: [9],
+      writes: 0,
+      same: true,
+    })
+  })
+
+  test('a call has no more than 256 KiB if a part is smaller', async () => {
+    // Each chunk is 16 KiB, and the first part is 512 bytes less.
+    const { calls, writes, same } = await run(1024 * 1024, 16 * 1024, all)
+    assert.deepEqual(calls, [17, 16, 16, 16])
+    assert.equal(writes, 0)
+    assert.equal(same, true)
+  })
+
+  test('a call has no more than 64 parts', async () => {
+    assert.deepEqual(await run(100 * 512, 512, all), {
+      calls: [64, 36],
+      writes: 0,
+      same: true,
+    })
+  })
+
+  test('a part of 256 KiB or more is one write call', async () => {
+    const { calls, writes, same } = await run(1024 * 1024, 512 * 1024)
+    assert.deepEqual(calls, [])
+    // The parts have 512 bytes less, 512 KiB, and 512 bytes.
+    assert.equal(writes, 3)
+    assert.equal(same, true)
+  })
+
+  test('a handle with no writev gets each part', async () => {
+    assert.deepEqual(await run(8192, 1024), {
+      calls: [],
+      writes: 9,
+      same: true,
+    })
+  })
+
+  test('the remaining data is written after a short call', async () => {
+    // The call stops in the second part of 1024 bytes.
+    const short = async (
+      handle: nodeFsPromises.FileHandle,
+      parts: Uint8Array[],
+    ) => {
+      const first = parts[0] as Uint8Array
+      const second = (parts[1] as Uint8Array).subarray(0, 100)
+      return handle.writev([first, second])
+    }
+    assert.deepEqual(await run(8192, 1024, short), {
+      calls: [9],
+      writes: 8,
+      same: true,
+    })
+  })
+
+  test('a call with no count wrote all of the data', async () => {
+    const noCount = async (
+      handle: nodeFsPromises.FileHandle,
+      parts: Uint8Array[],
+    ) => {
+      await handle.writev(parts)
+    }
+    assert.deepEqual(await run(8192, 1024, noCount), {
+      calls: [9],
+      writes: 0,
+      same: true,
+    })
+  })
+
+  test('a call that writes no bytes is an error', async () => {
+    await assert.rejects(
+      run(8192, 1024, async () => ({ bytesWritten: 0 })),
+      { code: 'EIO' },
+    )
+  })
+})
