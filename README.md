@@ -289,7 +289,7 @@ Notes for an `ExtractFS`:
   for the path first. That `open` must fail with the error code
   `EEXIST` if an object of any type is at the path, also a symbolic
   link. Then `extract()` calls `lstat`, and `open` a second time with
-  no `O_EXCL`. With `platform: 'win32'`, no `open` has `O_EXCL`.
+  no `O_EXCL`.
 - `extract()` writes the content of a file that arrives in more than
   one input chunk in batches of about 256 KiB. If the handle has
   `writev`, each batch is one call with an array of `Uint8Array`

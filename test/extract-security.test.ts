@@ -484,7 +484,7 @@ for (const mode of modes) {
 // write into a file that exists.
 describe(
   'the open of a new file',
-  { skip: isWindows && 'no O_EXCL open with the platform win32' },
+  { skip: isWindows && 'the tests make symbolic links' },
   () => {
     const data = cat(
       ent({ path: 'victim.txt', type: 'File' }, 'PWNED\n'),

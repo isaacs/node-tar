@@ -67,11 +67,9 @@ test('the flag of a new file has O_EXCL', () => {
     newFileFlags(constants, false)(1),
     O_EXCL | O_NOFOLLOW | write,
   )
-  // Windows does not always give EEXIST for a path that exists.
-  assert.equal(
-    newFileFlags({ ...constants, UV_FS_O_FILEMAP }, true)(1),
-    undefined,
-  )
+  const win = newFileFlags({ ...constants, UV_FS_O_FILEMAP }, true)
+  assert.equal(win(1), O_EXCL | UV_FS_O_FILEMAP | write)
+  assert.equal(win(big), undefined)
   // No O_EXCL, or a flag that is not a number.
   assert.equal(
     newFileFlags({ O_CREAT, O_TRUNC, O_WRONLY, O_NOFOLLOW }, false)(1),

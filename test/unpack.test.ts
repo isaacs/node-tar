@@ -39,11 +39,6 @@ const tars = resolve(fixtures, 'tars')
 const parses = resolve(fixtures, 'parse')
 
 const modes = ['async', 'sync'] as const
-// A new file is made with an open that fails if the path exists, and
-// no lstat. With the platform 'win32', the lstat comes first.
-const lstatNew = isWindows ? ['lstat'] : []
-// The open that fails because the path exists.
-const openNew = isWindows ? [] : ['open']
 
 // Gzip for the sync reader, which has no codec of its own.
 const gunzip: Codec = {
@@ -794,7 +789,7 @@ describe('fail write', () => {
       // The file is closed, and its times are not set.
       assert.deepEqual(
         calls.map(c => c[0]).filter(op => op !== 'mkdir'),
-        ['stat', ...lstatNew, 'open', 'write', 'close'],
+        ['stat', 'open', 'write', 'close'],
       )
     })
   }
@@ -1849,13 +1844,7 @@ describe('content that arrives in more than one chunk', () => {
       ])
       assert.equal(read(cwd + '/d/y'), 'y')
       const ops = calls.filter(c => c[1] === cwd + '/d/x').map(c => c[0])
-      assert.deepEqual(ops, [
-        ...lstatNew,
-        'open',
-        'write',
-        'write',
-        'close',
-      ])
+      assert.deepEqual(ops, ['open', 'write', 'write', 'close'])
     })
 
     test(`an archive that ends in the content, ${mode}`, async () => {
@@ -1877,7 +1866,7 @@ describe('content that arrives in more than one chunk', () => {
       } else await assert.rejects(extract({ ...opt, fs }), expect)
       assert.deepEqual(
         all.filter(c => c[1] === opt.cwd + '/d/x').map(c => c[0]),
-        [...lstatNew, 'open', 'write', 'write', 'close'],
+        ['open', 'write', 'write', 'close'],
       )
     })
   }
@@ -1901,7 +1890,7 @@ describe('content that arrives in more than one chunk', () => {
     assert.deepEqual(warnings, [['TAR_ENTRY_ERROR', poop]])
     assert.equal(read(cwd + '/d/y'), 'y')
     const ops = calls.filter(c => c[1] === cwd + '/d/x').map(c => c[0])
-    assert.deepEqual(ops, [...lstatNew, 'open', 'write', 'write', 'close'])
+    assert.deepEqual(ops, ['open', 'write', 'write', 'close'])
   })
 
   test('an archive that ends in the content, with a transform stream', async () => {
@@ -2234,7 +2223,8 @@ describe('an existing file', () => {
       const cwd = testdir({ f: 'old content' })
       const { calls } = await runExtract(mode, { cwd }, data, {})
       assert.deepEqual(ops(calls), [
-        ...openNew,
+        // the open that fails because the path exists
+        'open',
         ...reuse,
         'open',
         'write',
@@ -2248,7 +2238,8 @@ describe('an existing file', () => {
       const opt = { cwd, unlink: true }
       const { calls } = await runExtract(mode, opt, data, {})
       assert.deepEqual(ops(calls), [
-        ...openNew,
+        // the open that fails because the path exists
+        'open',
         ...remove,
         'open',
         'write',
@@ -2267,7 +2258,8 @@ describe('an existing file', () => {
       ])
       const { calls } = await runExtract(mode, { cwd }, data, {})
       assert.deepEqual(ops(calls), [
-        ...openNew,
+        // the open that fails because the path exists
+        'open',
         ...remove,
         'open',
         'write',
@@ -2310,7 +2302,8 @@ describe('an existing file', () => {
       assert.deepEqual(ops(calls), [
         ...remove,
         'mkdir',
-        ...openNew,
+        // the open that fails because the path exists
+        'open',
         'rmdir',
         ...remove,
         'mkdir',
@@ -3129,8 +3122,6 @@ describe('the write flag', () => {
     O_TRUNC |
     O_CREAT |
     O_WRONLY
-  // With the platform 'win32', no open has O_EXCL.
-  const first = isWindows ? [] : [flag | O_EXCL]
   const flags = (calls: unknown[][]) =>
     calls.filter(c => c[0] === 'open').map(c => c[2])
 
@@ -3140,22 +3131,22 @@ describe('the write flag', () => {
       const { calls } = await runExtract(mode, { cwd }, data, {})
       assert.deepEqual(
         calls.filter(c => c[0] === 'open'),
-        [['open', cwd + '/x', first[0] ?? flag, 0o666]],
+        [['open', cwd + '/x', flag | O_EXCL, 0o666]],
       )
       // No lstat of the path is necessary.
       assert.deepEqual(
         calls.filter(c => c[0] === 'lstat'),
-        isWindows ? [['lstat', cwd + '/x']] : [],
+        [],
       )
     })
 
     test(`a path that exists gets a second open, ${mode}`, async () => {
       const cwd = testdir({ x: 'old content' })
       const { calls } = await runExtract(mode, { cwd }, data, {})
-      assert.deepEqual(flags(calls), [...first, flag])
+      assert.deepEqual(flags(calls), [flag | O_EXCL, flag])
       assert.deepEqual<unknown>(
         calls.map(c => c[0]).filter(op => op === 'open' || op === 'lstat'),
-        [...openNew, 'lstat', 'open'],
+        ['open', 'lstat', 'open'],
       )
       assert.equal(read(cwd + '/x'), 'x')
     })
@@ -3553,4 +3544,45 @@ describe('a file that arrives in parts is written in batches', () => {
       { code: 'EIO' },
     )
   })
+})
+
+test('a write error skips the batches after it', async () => {
+  const size = 1024 * 1024
+  const data = makeTar([
+    { path: 'f', type: 'File', size },
+    new Uint8Array(size),
+    '',
+    '',
+  ])
+  const input: Uint8Array[] = []
+  for (let i = 0; i < data.length; i += 16 * 1024) {
+    input.push(data.subarray(i, i + 16 * 1024))
+  }
+  const poop = new Error('poop')
+  let calls = 0
+  const failFs: ExtractFS = {
+    ...fs,
+    open: async (...args) => {
+      const handle = await nodeFsPromises.open(...args)
+      return {
+        write: d => handle.write(d),
+        writev: async () => {
+          calls++
+          throw poop
+        },
+        utimes: (a, m) => handle.utimes(a, m),
+        chown: (u, g) => handle.chown(u, g),
+        close: () => handle.close(),
+      }
+    },
+  }
+  const warnings: unknown[] = []
+  await extract({
+    cwd: testdir({}),
+    input,
+    fs: failFs,
+    onwarn: (code, _, d) => warnings.push([code, d]),
+  })
+  assert.deepEqual(warnings, [['TAR_ENTRY_ERROR', poop]])
+  assert.equal(calls, 1)
 })
