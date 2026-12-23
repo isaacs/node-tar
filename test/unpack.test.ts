@@ -3035,12 +3035,14 @@ describe('rename a file before unlink on windows', () => {
       assert.deepEqual(nodeFs.readdirSync(cwd), ['x'])
       assert.equal(read(cwd + '/x'), 'new')
       // Windows has no flag that refuses a symbolic link. The fs of
-      // Windows has the flag for a file mapping.
-      const { O_CREAT, O_TRUNC, O_WRONLY, UV_FS_O_FILEMAP } =
+      // Windows has the flag for a file mapping. With that flag, the
+      // first open is the one that fails if the path exists.
+      const { O_CREAT, O_TRUNC, O_WRONLY, O_EXCL, UV_FS_O_FILEMAP } =
         nodeFs.constants
-      assert.deepEqual(
+      const flag = UV_FS_O_FILEMAP | O_TRUNC | O_CREAT | O_WRONLY
+      assert.deepEqual<unknown>(
         calls.filter(c => c[0] === 'open').map(c => c[2]),
-        [isWindows ? UV_FS_O_FILEMAP | O_TRUNC | O_CREAT | O_WRONLY : 'w'],
+        isWindows ? [flag | O_EXCL, flag] : ['w'],
       )
     })
 
