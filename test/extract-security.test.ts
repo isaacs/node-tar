@@ -416,8 +416,10 @@ describe('names that can be the same file', () => {
     const ops = calls
       .filter(c => c[0] === 'open' || c[0] === 'close')
       .map(c => `${String(c[0])} ${String(c[1]).slice(cwd.length + 1)}`)
+    // If two of the names are one file, the open that makes a new
+    // file fails, and a second open of that name follows.
     assert.deepEqual(
-      ops.filter(op => !op.endsWith('other')),
+      ops.filter((op, i) => !op.endsWith('other') && op !== ops[i - 1]),
       ['open ﬁ', 'close ﬁ', 'open FI', 'close FI', 'open fi', 'close fi'],
     )
     // An entry with a different name does not wait. With the platform
@@ -437,7 +439,11 @@ for (const mode of modes) {
     `extract does not follow a raced-in symlink, ${mode}`,
     { skip },
     async () => {
-      const root = testdir({ cwd: {}, 'target.txt': 'ORIGINAL\n' })
+      // A file is at the path, so the extraction does the check.
+      const root = testdir({
+        cwd: { 'victim.txt': 'old\n' },
+        'target.txt': 'ORIGINAL\n',
+      })
       const cwd = resolve(root, 'cwd')
       const target = resolve(root, 'target.txt')
       const victim = resolve(cwd, 'victim.txt')
@@ -451,6 +457,7 @@ for (const mode of modes) {
         lstat: (path: unknown) => {
           if (!raced && path === victim) {
             raced = true
+            nodeFs.unlinkSync(victim)
             nodeFs.symlinkSync(target, victim)
             throw Object.assign(new Error('raced symlink'), {
               code: 'ENOENT',
@@ -471,6 +478,121 @@ for (const mode of modes) {
     },
   )
 }
+
+// The open that makes a new file fails if an object of any type is
+// at the path. So it does not follow a symbolic link, and it does not
+// write into a file that exists.
+describe(
+  'the open of a new file',
+  { skip: isWindows && 'no O_EXCL open with the platform win32' },
+  () => {
+    const data = cat(
+      ent({ path: 'victim.txt', type: 'File' }, 'PWNED\n'),
+      EOA,
+    )
+    const { O_EXCL } = nodeFs.constants
+    // True for each open of the path that has O_EXCL.
+    const excl = (calls: unknown[][], path: string) =>
+      calls
+        .filter(c => c[0] === 'open' && c[1] === path)
+        .map(c => (Number(c[2]) & O_EXCL) !== 0)
+
+    for (const mode of modes) {
+      // Put an object at the path after the directory work, immediately
+      // before the first open.
+      const race = async (cwd: string, put: (victim: string) => void) => {
+        const victim = resolve(cwd, 'victim.txt')
+        let raced = false
+        const res = await runExtract(mode, { cwd }, data, {
+          open: (path: unknown) => {
+            if (!raced && path === victim) {
+              raced = true
+              put(victim)
+            }
+          },
+        })
+        assert.equal(raced, true)
+        assert.deepEqual(excl(res.calls, victim), [true, false])
+        return { ...res, victim }
+      }
+
+      test(`a raced-in symlink to a file is replaced, ${mode}`, async () => {
+        const root = testdir({ cwd: {}, 'target.txt': 'ORIGINAL\n' })
+        const target = resolve(root, 'target.txt')
+        const { warnings, victim } = await race(resolve(root, 'cwd'), v =>
+          nodeFs.symlinkSync(target, v),
+        )
+        assert.deepEqual(warnings, [])
+        assert.equal(read(target), 'ORIGINAL\n')
+        assert.equal(nodeFs.lstatSync(victim).isFile(), true)
+        assert.equal(read(victim), 'PWNED\n')
+      })
+
+      test(`a raced-in symlink to no file makes no target, ${mode}`, async () => {
+        const root = testdir({ cwd: {} })
+        const target = resolve(root, 'target.txt')
+        const { warnings, victim } = await race(resolve(root, 'cwd'), v =>
+          nodeFs.symlinkSync(target, v),
+        )
+        assert.deepEqual(warnings, [])
+        assert.equal(nodeFs.existsSync(target), false)
+        assert.equal(nodeFs.lstatSync(victim).isFile(), true)
+        assert.equal(read(victim), 'PWNED\n')
+      })
+
+      test(`a raced-in hard link is replaced, ${mode}`, async () => {
+        const root = testdir({ cwd: {}, 'target.txt': 'ORIGINAL\n' })
+        const target = resolve(root, 'target.txt')
+        const { warnings, victim } = await race(resolve(root, 'cwd'), v =>
+          nodeFs.linkSync(target, v),
+        )
+        assert.deepEqual(warnings, [])
+        assert.equal(read(target), 'ORIGINAL\n')
+        assert.equal(nodeFs.statSync(target).nlink, 1)
+        assert.equal(read(victim), 'PWNED\n')
+      })
+
+      test(`a file with the keep option is not changed, ${mode}`, async () => {
+        const cwd = testdir({ 'victim.txt': 'ORIGINAL\n' })
+        const victim = resolve(cwd, 'victim.txt')
+        const { warnings, calls } = await runExtract(
+          mode,
+          { cwd, keep: true },
+          data,
+          {},
+        )
+        assert.deepEqual(warnings, [])
+        assert.deepEqual(excl(calls, victim), [true])
+        assert.equal(read(victim), 'ORIGINAL\n')
+      })
+
+      test(`a symlink in the parent path is an error, ${mode}`, async () => {
+        const root = testdir({ cwd: { d: {} }, out: {} })
+        const cwd = resolve(root, 'cwd')
+        const nested = cat(
+          ent({ path: 'd/f', type: 'File' }, 'PWNED\n'),
+          EOA,
+        )
+        // The directory becomes a symbolic link after its check.
+        let raced = false
+        const { warnings } = await runExtract(mode, { cwd }, nested, {
+          open: (path: unknown) => {
+            if (!raced && path === resolve(cwd, 'd/f')) {
+              raced = true
+              nodeFs.rmdirSync(resolve(cwd, 'd'))
+              nodeFs.symlinkSync(resolve(root, 'out'), resolve(cwd, 'd'))
+            }
+          },
+        })
+        assert.equal(raced, true)
+        assert.equal(warnings.length, 1)
+        assert.equal(warnings[0]?.[0], 'TAR_ENTRY_ERROR')
+        // The file is made, with no content.
+        assert.equal(read(resolve(root, 'out/f')), '')
+      })
+    }
+  },
+)
 
 // Defects and hardening items from security reports that are not
 // archive-only attacks: GHSA-5x73-x9rx-m7x2, GHSA-m6rr-3gqh-4f88,
@@ -634,7 +756,12 @@ describe('hardening', () => {
       const cwd = testdir({ f: {} })
       const data = cat(ent({ path: 'f', type: 'File' }, 'data'), EOA)
       const { calls } = await runExtract(mode, { cwd }, data, {})
-      assert.equal(calls.filter(c => c[0] === 'open').length, 1)
+      // The open that fails because the path exists is not counted.
+      const { O_EXCL } = nodeFs.constants
+      const opens = calls.filter(
+        c => c[0] === 'open' && !(Number(c[2]) & O_EXCL),
+      )
+      assert.equal(opens.length, 1)
       assert.equal(read(cwd, 'f'), 'data')
     })
 

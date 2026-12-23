@@ -1,7 +1,7 @@
 import nodeFs from 'node:fs'
 import * as nodeFsPromises from 'node:fs/promises'
 import { assert, test } from 'ubqtest'
-import { writeFlags } from '../src/write-flag.js'
+import { newFileFlags, writeFlags } from '../src/write-flag.js'
 
 const UV_FS_O_FILEMAP = 0x20000000
 const { O_CREAT, O_TRUNC, O_WRONLY } = nodeFs.constants
@@ -58,4 +58,28 @@ test('the constants of Node fit', () => {
         : 'w'
     assert.equal(writeFlags(constants, false)(1), expect)
   }
+})
+
+test('the flag of a new file has O_EXCL', () => {
+  const O_EXCL = 0x800
+  const constants = { O_CREAT, O_TRUNC, O_WRONLY, O_NOFOLLOW, O_EXCL }
+  assert.equal(
+    newFileFlags(constants, false)(1),
+    O_EXCL | O_NOFOLLOW | write,
+  )
+  // Windows does not always give EEXIST for a path that exists.
+  assert.equal(
+    newFileFlags({ ...constants, UV_FS_O_FILEMAP }, true)(1),
+    undefined,
+  )
+  // No O_EXCL, or a flag that is not a number.
+  assert.equal(
+    newFileFlags({ O_CREAT, O_TRUNC, O_WRONLY, O_NOFOLLOW }, false)(1),
+    undefined,
+  )
+  assert.equal(
+    newFileFlags({ O_CREAT, O_TRUNC, O_WRONLY, O_EXCL }, false)(1),
+    undefined,
+  )
+  assert.equal(newFileFlags(undefined, false)(1), undefined)
 })

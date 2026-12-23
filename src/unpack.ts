@@ -37,7 +37,11 @@ import {
   win32Resolve,
   win32Root,
 } from './win32-path.js'
-import { writeFlags, type OpenConstants } from './write-flag.js'
+import {
+  newFileFlags,
+  writeFlags,
+  type OpenConstants,
+} from './write-flag.js'
 
 const DEFAULT_MAX_DEPTH = 1024
 // Longer than any path that a supported platform can create.
@@ -63,6 +67,12 @@ const uint32 = (
   b: number | undefined,
   c: number | undefined,
 ) => (a !== undefined ? a : b !== undefined && b === b >>> 0 ? b : c)
+
+// Throw the error of an `open` that fails for a cause other than an
+// object at the path.
+const notExists = (er: unknown): undefined => {
+  if ((er as { code?: unknown } | undefined)?.code !== 'EEXIST') throw er
+}
 
 /** The options that `UnpackBase` reads. */
 export type UnpackBaseOptions<E extends EntryData> = ReadOptions<E> &
@@ -102,6 +112,8 @@ export class UnpackBase<
   fmode: number
   /** Gives the `open` flag for a new file of a given size. */
   writeFlag: (size: number) => string | number
+  /** The `open` flag for a file that must not exist, if there is one. */
+  newFileFlag: (size: number) => number | undefined
   /** Resolve a path from an absolute path. */
   resolve: (base: string, path: string) => string
   /** The parent directory of an absolute path. */
@@ -172,6 +184,7 @@ export class UnpackBase<
     this.fmode = opt.fmode || 0o666 & ~this.umask
 
     this.writeFlag = writeFlags(opt.fs.constants, win32)
+    this.newFileFlag = newFileFlags(opt.fs.constants, win32)
   }
 
   /**
@@ -687,6 +700,20 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
       if (parent !== cwd) await this.#mkdir(parent, this.dmode)
     }
 
+    // Most files are new. Make the file with a flag that fails if an
+    // object of any type is at the path. Then no `lstat` is
+    // necessary. If an object is there, find what it is.
+    if (fileTypes.has(entry.type)) {
+      const flag = this.newFileFlag(entry.size)
+      const handle =
+        flag === undefined
+          ? undefined
+          : await fs
+              .open(absolute, flag, entry.mode ?? this.fmode)
+              .catch(notExists)
+      if (handle) return this.#file(entry, absolute, body, reader, handle)
+    }
+
     // Remove what is at the path, if the entry cannot use it.
     const st = await fs.lstat(absolute).catch(() => undefined)
     if (st && this.skip(entry, st)) return
@@ -759,13 +786,16 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
     absolute: string,
     body: Uint8Array[],
     reader: TarReader | undefined,
+    opened?: ExtractFileHandle,
   ): Promise<void> {
     const fs = this.#fs
-    const handle = await fs.open(
-      absolute,
-      this.writeFlag(entry.size),
-      entry.mode ?? this.fmode,
-    )
+    const handle =
+      opened ??
+      (await fs.open(
+        absolute,
+        this.writeFlag(entry.size),
+        entry.mode ?? this.fmode,
+      ))
     try {
       // The file is open. Write to it only if no parent directory
       // became a symbolic link before the open.
@@ -1006,6 +1036,22 @@ export class UnpackSync extends UnpackBase<
       if (parent !== cwd) this.#mkdir(parent, this.dmode)
     }
 
+    // Most files are new. Make the file with a flag that fails if an
+    // object of any type is at the path. Then no `lstat` is
+    // necessary. If an object is there, find what it is.
+    if (fileTypes.has(entry.type)) {
+      const flag = this.newFileFlag(entry.size)
+      let fd: number | undefined
+      if (flag !== undefined) {
+        try {
+          fd = fs.openSync(absolute, flag, entry.mode ?? this.fmode)
+        } catch (er) {
+          notExists(er)
+        }
+      }
+      if (fd !== undefined) return this.#file(entry, absolute, reader, fd)
+    }
+
     // Remove what is at the path, if the entry cannot use it.
     let st: ExtractStats | undefined
     try {
@@ -1089,13 +1135,16 @@ export class UnpackSync extends UnpackBase<
     entry: ReadEntrySync,
     absolute: string,
     reader: TarReaderSync,
+    opened?: number,
   ): void {
     const fs = this.#fs
-    const fd = fs.openSync(
-      absolute,
-      this.writeFlag(entry.size),
-      entry.mode ?? this.fmode,
-    )
+    const fd =
+      opened ??
+      fs.openSync(
+        absolute,
+        this.writeFlag(entry.size),
+        entry.mode ?? this.fmode,
+      )
     try {
       // The file is open. Write to it only if no parent directory
       // became a symbolic link before the open.

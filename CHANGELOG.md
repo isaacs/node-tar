@@ -1,5 +1,24 @@
 # Changelog
 
+## 8.2
+
+- `extract()` writes the content of a file that arrives in more than
+  one input chunk in batches of about 256 KiB, with one `writev` call
+  for each batch. Before, each part of each input chunk was one write
+  call, so input in small chunks was slow. The handle of a custom
+  `ExtractFS` can have a `writev` function. If it has none, each part
+  is one `write` call, as before.
+- The async codecs of `tar` give 256 KiB of decompressed output at a
+  time. Before, it was 64 KiB. Extraction of a compressed archive
+  with large files is faster.
+- `extract()` makes each file with an `open` that fails if the path
+  exists (`O_EXCL`), and calls no `lstat` for the path first. If an
+  object is at the path, it calls `lstat` and `open` as before. So
+  extraction into an empty directory has one call less for each
+  file, and extraction over files that exist has one call more. Not
+  on Windows. If the `constants` of a custom `ExtractFS` has `O_EXCL`,
+  its `open` must fail with the code `EEXIST` for a path that exists.
+
 ## 8.1
 
 - Add the `bigint` option of `create()`, `replace()`, `update()`, and
@@ -97,15 +116,6 @@
 - `create()`, `replace()`, and `update()` with the `file` option end
   with an `EIO` error when a write call writes no bytes. Before, they
   did the same call again with no end.
-- `extract()` writes the content of a file that arrives in more than
-  one input chunk in batches of about 256 KiB, with one `writev` call
-  for each batch. Before, each part of each input chunk was one write
-  call, so input in small chunks was slow. The handle of a custom
-  `ExtractFS` can have a `writev` function. If it has none, each part
-  is one `write` call, as before.
-- The async codecs of `tar` give 256 KiB of decompressed output at a
-  time. Before, it was 64 KiB. Extraction of a compressed archive
-  with large files is faster.
 
 ## 8.0
 

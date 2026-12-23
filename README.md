@@ -284,6 +284,12 @@ Notes for an `ExtractFS`:
   `O_NOFOLLOW`, then `open` gets a number as its flag. With
   `O_NOFOLLOW`, `open` does not follow a symbolic link at the path.
   Without `constants`, the flag is `'w'`.
+- If `fs.constants` also has `O_EXCL`, `extract()` makes each file
+  with an `open` that has `O_EXCL` in its flag, and calls no `lstat`
+  for the path first. That `open` must fail with the error code
+  `EEXIST` if an object of any type is at the path, also a symbolic
+  link. Then `extract()` calls `lstat`, and `open` a second time with
+  no `O_EXCL`. With `platform: 'win32'`, no `open` has `O_EXCL`.
 - `extract()` writes the content of a file that arrives in more than
   one input chunk in batches of about 256 KiB. If the handle has
   `writev`, each batch is one call with an array of `Uint8Array`
