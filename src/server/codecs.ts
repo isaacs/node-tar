@@ -27,9 +27,11 @@ export type ZlibModule = Pick<
 
 type Options = Record<string, unknown>
 
-// The size of each chunk of decompressed output, and the size below
-// which chunks of input to compress are put together.
+// The size below which chunks of input to compress are put together.
 const CHUNK = 64 * 1024
+// The size of each chunk of decompressed output. Each chunk is a task
+// for a thread, and a write call of the extraction.
+const OUTPUT = 256 * 1024
 
 /**
  * Make the two web streams of a `node:zlib` stream, or of another
@@ -174,7 +176,7 @@ const make = (
   decompressSync: (data: Uint8Array, options: Options) => Uint8Array,
 ): Codec => ({
   ...base,
-  decompress: () => codecStream(decompress({ chunkSize: CHUNK })),
+  decompress: () => codecStream(decompress({ chunkSize: OUTPUT })),
   compress: options => codecStream(compress(options), true),
   decompressSync: (data, { maxOutputLength }) => {
     try {

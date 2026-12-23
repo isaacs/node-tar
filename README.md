@@ -1241,7 +1241,7 @@ the decompressed count is more than `maxDecompressionRatio` times the
 compressed count, the reader stops with a `TAR_ABORT` error. The
 default is 1000.
 
-The async codecs of `tar` give at most 64 KiB of output at a time, and
+The async codecs of `tar` give at most 256 KiB of output at a time, and
 only when the reader asks. Thus the reader stops soon after the limit.
 The sync codecs of `tar` give the limit to `node:zlib` as
 `maxOutputLength`.

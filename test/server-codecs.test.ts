@@ -381,6 +381,31 @@ describe('the format of a file', () => {
   })
 })
 
+describe('the size of the decompressed chunks', () => {
+  const size = 1024 * 1024
+  const plain = new Uint8Array(size).map((_, i) => (i * 7) % 251)
+  const cases = [
+    ['gzip', zlib.gzipSync(plain)],
+    ['brotli', zlib.brotliCompressSync(plain)],
+    ['zstd', zlib.zstdCompressSync(plain)],
+  ] as const
+  for (const [name, data] of cases) {
+    test(`${name} gives 256 KiB at a time`, async () => {
+      const { readable, writable } = named(name).decompress()
+      const writer = writable.getWriter()
+      const fed = writer.write(data).then(() => writer.close())
+      const sizes: number[] = []
+      for await (const chunk of readable) sizes.push(chunk.length)
+      await fed
+      assert.equal(Math.max(...sizes), 256 * 1024)
+      assert.equal(
+        sizes.reduce((a, b) => a + b),
+        size,
+      )
+    })
+  }
+})
+
 describe('the ratio limit stops the decompression early', () => {
   const size = 16 * 1024 * 1024
   const bomb = cat(
@@ -391,7 +416,7 @@ describe('the ratio limit stops the decompression early', () => {
   const max = 10
   // The zlib stream can have one buffer of output that the reader
   // did not take, and the chunk that it makes now.
-  const slack = 4 * 64 * 1024
+  const slack = 4 * 256 * 1024
   const exceeded = {
     tarCode: 'TAR_ABORT',
     message: /^max decompression ratio exceeded: \d+\.\d\d > 10$/,

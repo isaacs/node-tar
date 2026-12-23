@@ -103,6 +103,9 @@
   call, so input in small chunks was slow. The handle of a custom
   `ExtractFS` can have a `writev` function. If it has none, each part
   is one `write` call, as before.
+- The async codecs of `tar` give 256 KiB of decompressed output at a
+  time. Before, it was 64 KiB. Extraction of a compressed archive
+  with large files is faster.
 
 ## 8.0
 
