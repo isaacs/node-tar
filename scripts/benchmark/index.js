@@ -18,6 +18,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { Readable } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const BASELINE = 'tar@7.5.24'
@@ -53,6 +54,15 @@ const current = await import(
   String(pathToFileURL(resolve(root, 'dist/esm/index.min.js')))
 )
 
+// The archive of a fixture in chunks of 16 KiB, the size that a
+// zlib stream of Node.js gives with its default options.
+function* chunks(fx) {
+  const data = archives[fx]
+  for (let i = 0; i < data.length; i += 16384) {
+    yield data.subarray(i, i + 16384)
+  }
+}
+
 // Each build has one function for each case. A function gets the
 // fixture directory and an empty output directory.
 const builds = {
@@ -80,6 +90,12 @@ const builds = {
       baseline.x({ cwd: out, file: `${fx}/a.tar`, sync: true }),
     'extract gzip async': (fx, out) =>
       baseline.x({ cwd: out, file: `${fx}/a.tgz` }),
+    'extract 16 KiB chunks': (fx, out) =>
+      new Promise((res, rej) => {
+        const x = baseline.x({ cwd: out })
+        x.on('close', res).on('error', rej)
+        Readable.from(chunks(fx), { objectMode: true }).pipe(x)
+      }),
   },
   current: {
     'create async': (fx, out) =>
@@ -103,6 +119,8 @@ const builds = {
       current.extractSync({ cwd: out, file: `${fx}/a.tar` }),
     'extract gzip async': (fx, out) =>
       current.extract({ cwd: out, file: `${fx}/a.tgz` }),
+    'extract 16 KiB chunks': (fx, out) =>
+      current.extract({ cwd: out, input: chunks(fx) }),
   },
 }
 
