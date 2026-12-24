@@ -476,14 +476,13 @@ export abstract class PackBase<
       entry.path = slashes(entry.path)
       if (entry.linkpath) entry.linkpath = slashes(entry.linkpath)
     }
+    // Decode first, so that a decoded `:` is a part of the root.
+    if (fromPath && win32) entry.path = winchars.decode(entry.path)
     const [root, stripped] = opt.preservePaths
       ? ['', entry.path]
       : stripAbsolutePath(entry.path)
     entry.path = stripped
-    if (fromPath) {
-      if (win32) entry.path = winchars.decode(entry.path)
-      if (entry.path === '') entry.path = './'
-    }
+    if (fromPath && entry.path === '') entry.path = './'
     if (root) {
       warn(opt, 'TAR_ENTRY_INFO', `stripping ${root} from absolute path`, {
         entry,

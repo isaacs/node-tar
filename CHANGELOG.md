@@ -18,6 +18,11 @@
   file, and extraction over files that exist has one call more. If
   the `constants` of a custom `ExtractFS` has `O_EXCL`, its `open`
   must fail with the code `EEXIST` for a path that exists.
+- With `platform: 'win32'`, `create()`, `replace()`, `update()`, and
+  `Pack` decode the `winchars` characters of a path from the disk
+  before they remove the root. Before, a name such as `c\uf03afoo` was
+  the entry `c:foo`, with the drive letter kept. Now it is `foo`, with
+  a `TAR_ENTRY_INFO` warning. (GHSA-q375-c72j-q2hj)
 
 ## 8.1
 

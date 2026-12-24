@@ -1274,6 +1274,31 @@ describe('win32', () => {
     ])
   })
 
+  // GHSA-q375-c72j-q2hj
+  each('a decoded drive letter is removed', async mode => {
+    const drive = 'c\uf03a'
+    const dir = testdir({
+      [drive]: { 'inside.txt': 'abs' },
+      [drive + 'sample.txt']: 'rel',
+    })
+    for (const [path, root, want] of [
+      [drive + 'sample.txt', 'c:', ['sample.txt']],
+      [drive + '/inside.txt', 'c:/', ['inside.txt']],
+      [drive, 'c:', ['./', 'inside.txt']],
+    ] as const) {
+      const { warnings, onwarn } = warner()
+      const data = await mode.run(
+        { cwd: dir, platform: 'win32', onwarn },
+        [path],
+      )
+      assert.deepEqual<unknown>(paths(data), want)
+      assert.deepEqual(warnings[0]?.slice(0, 2), [
+        'TAR_ENTRY_INFO',
+        `stripping ${root} from absolute path`,
+      ])
+    }
+  })
+
   each('a \\ in the target of a link is a /', async mode => {
     const data = await mode.run(
       { cwd: files, platform: 'win32' },
