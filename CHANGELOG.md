@@ -15,14 +15,19 @@
   exists (`O_EXCL`), and calls no `lstat` for the path first. If an
   object is at the path, it calls `lstat` and `open` as before. So
   extraction into an empty directory has one call less for each
-  file, and extraction over files that exist has one call more. If
-  the `constants` of a custom `ExtractFS` has `O_EXCL`, its `open`
-  must fail with the code `EEXIST` for a path that exists.
+  file, and extraction over files that exist has one call more. Not
+  on Windows. If the `constants` of a custom `ExtractFS` has `O_EXCL`,
+  its `open` must fail with the code `EEXIST` for a path that exists.
 - With `platform: 'win32'`, `create()`, `replace()`, `update()`, and
   `Pack` decode the `winchars` characters of a path from the disk
   before they remove the root. Before, a name such as `c\uf03afoo` was
   the entry `c:foo`, with the drive letter kept. Now it is `foo`, with
   a `TAR_ENTRY_INFO` warning. (GHSA-q375-c72j-q2hj)
+- With `platform: 'win32'`, `extract()` does not make a file with
+  `O_EXCL`. On Windows, that `open` follows a symbolic link whose
+  target does not exist, and makes the target. In 8.2.0 and 8.2.1,
+  `extract()` wrote such an entry to the target of the link, and
+  did not replace the link. (GHSA-h4px-73qx-fmc4)
 
 ## 8.1
 

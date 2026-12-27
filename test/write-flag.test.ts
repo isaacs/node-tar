@@ -67,9 +67,11 @@ test('the flag of a new file has O_EXCL', () => {
     newFileFlags(constants, false)(1),
     O_EXCL | O_NOFOLLOW | write,
   )
-  const win = newFileFlags({ ...constants, UV_FS_O_FILEMAP }, true)
-  assert.equal(win(1), O_EXCL | UV_FS_O_FILEMAP | write)
-  assert.equal(win(big), undefined)
+  // On Windows, O_EXCL does not refuse a symbolic link to no file.
+  assert.equal(
+    newFileFlags({ ...constants, UV_FS_O_FILEMAP }, true)(1),
+    undefined,
+  )
   // No O_EXCL, or a flag that is not a number.
   assert.equal(
     newFileFlags({ O_CREAT, O_TRUNC, O_WRONLY, O_NOFOLLOW }, false)(1),

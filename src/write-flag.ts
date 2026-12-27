@@ -42,8 +42,10 @@ export const writeFlags = (
  * fails with the code `EEXIST` if an object of any type is at the
  * path, also a symbolic link.
  *
- * The function gives `undefined` if `constants` has no `O_EXCL`, or
- * if the flag of `writeFlags` is not a number.
+ * The function gives `undefined` on Windows. There, an `open` with
+ * `O_EXCL` follows a symbolic link whose target does not exist, and
+ * makes the target. It also gives `undefined` if `constants` has no
+ * `O_EXCL`, or if the flag of `writeFlags` is not a number.
  */
 export const newFileFlags = (
   constants: OpenConstants | undefined,
@@ -53,6 +55,6 @@ export const newFileFlags = (
   const excl = constants?.O_EXCL
   return size => {
     const f = flag(size)
-    return excl && typeof f === 'number' ? f | excl : undefined
+    return !win32 && excl && typeof f === 'number' ? f | excl : undefined
   }
 }

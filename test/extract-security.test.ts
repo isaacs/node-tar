@@ -484,7 +484,7 @@ for (const mode of modes) {
 // write into a file that exists.
 describe(
   'the open of a new file',
-  { skip: isWindows && 'the tests make symbolic links' },
+  { skip: isWindows && 'no O_EXCL open with the platform win32' },
   () => {
     const data = cat(
       ent({ path: 'victim.txt', type: 'File' }, 'PWNED\n'),
@@ -1097,5 +1097,135 @@ describe('a parent directory becomes a symbolic link', () => {
         assert.equal(read(cwd, 'e/after'), 'after')
       })
     }
+  }
+})
+
+// On Windows, an open with O_EXCL follows a symbolic link whose
+// target does not exist, and makes the target. GHSA-h4px-73qx-fmc4.
+describe('a symbolic link to no file, at the path of a file entry', () => {
+  const data = cat(ent({ path: 'f', type: 'File' }, 'data'), EOA)
+  // The directory `cwd` with the link `f` to a path that does not
+  // exist, outside of `cwd`.
+  const linked = () => {
+    const root = testdir({ cwd: {} })
+    const cwd = resolve(root, 'cwd')
+    const target = resolve(root, 'target.txt')
+    nodeFs.symlinkSync(target, resolve(cwd, 'f'))
+    return { cwd, target }
+  }
+
+  for (const mode of modes) {
+    for (const opt of [{}, { unlink: true }, { newer: true }]) {
+      const name = `${JSON.stringify(opt)}, ${mode}`
+      test(`the link is replaced, and no target is made, ${name}`, async () => {
+        const { cwd, target } = linked()
+        const { warnings } = await runExtract(mode, { cwd, ...opt }, data)
+        assert.deepEqual(warnings, [])
+        assert.equal(nodeFs.existsSync(target), false)
+        assert.equal(nodeFs.lstatSync(resolve(cwd, 'f')).isFile(), true)
+        assert.equal(read(cwd, 'f'), 'data')
+      })
+    }
+
+    test(`the keep option keeps the link, and no target is made, ${mode}`, async () => {
+      const { cwd, target } = linked()
+      await runExtract(mode, { cwd, keep: true }, data)
+      assert.equal(nodeFs.existsSync(target), false)
+      assert.equal(
+        nodeFs.lstatSync(resolve(cwd, 'f')).isSymbolicLink(),
+        true,
+      )
+    })
+
+    test(`the link and the file are in one archive, ${mode}`, async () => {
+      const cwd = testdir({})
+      const both = cat(link('f', 'target.txt'), data)
+      const { warnings } = await runExtract(mode, { cwd }, both)
+      assert.deepEqual(warnings, [])
+      assert.deepEqual(nodeFs.readdirSync(cwd), ['f'])
+      assert.equal(nodeFs.lstatSync(resolve(cwd, 'f')).isFile(), true)
+      assert.equal(read(cwd, 'f'), 'data')
+    })
+  }
+})
+
+// The platform 'posix' and a file system in memory, so that each
+// result of the open with O_EXCL occurs on each system.
+describe('the open with O_EXCL, in memory', () => {
+  const constants = {
+    O_CREAT: 1,
+    O_TRUNC: 2,
+    O_WRONLY: 4,
+    O_EXCL: 8,
+    O_NOFOLLOW: 16,
+  }
+  const data = cat(
+    ent({ path: 'new', type: 'File' }, 'new'),
+    ent({ path: 'old', type: 'File' }, 'new'),
+    ent({ path: 'bad', type: 'File' }, 'new'),
+    EOA,
+  )
+
+  for (const mode of modes) {
+    test(mode, async () => {
+      const { fs, fsSync, nodes } = memFs('/')
+      nodes.set('/old', 'old')
+      const opens: unknown[][] = []
+      const check = (path: string, flag: unknown) => {
+        opens.push([path, flag])
+        const code =
+          path === '/bad'
+            ? 'EACCES'
+            : Number(flag) & constants.O_EXCL && nodes.has(path)
+              ? 'EEXIST'
+              : undefined
+        if (code) throw Object.assign(new Error(code), { code })
+      }
+      const warnings: unknown[] = []
+      const opt = {
+        cwd: '/',
+        platform: 'posix',
+        input: data,
+        onwarn: (code: string) => warnings.push(code),
+      } as const
+      if (mode === 'sync') {
+        extractSync({
+          ...opt,
+          fs: {
+            ...fsSync,
+            constants,
+            openSync: (path, flag, m) => {
+              check(path, flag)
+              return fsSync.openSync(path, flag, m)
+            },
+          },
+        })
+      } else {
+        await extract({
+          ...opt,
+          fs: {
+            ...fs,
+            constants,
+            open: async (path, flag, m) => {
+              check(path, flag)
+              return fs.open(path, flag, m)
+            },
+          },
+        })
+      }
+      assert.deepEqual(warnings, ['TAR_ENTRY_ERROR'])
+      // The async entries do not open in the order of the archive.
+      assert.deepEqual(opens.map(String).sort(), [
+        '/bad,31',
+        '/new,31',
+        '/old,23',
+        '/old,31',
+      ])
+      assert.deepEqual(Object.fromEntries(nodes), {
+        '/': null,
+        '/new': 'new',
+        '/old': 'new',
+      })
+    })
   }
 })
