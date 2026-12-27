@@ -28,6 +28,11 @@
   target does not exist, and makes the target. In 8.2.0 and 8.2.1,
   `extract()` wrote such an entry to the target of the link, and
   did not replace the link. (GHSA-h4px-73qx-fmc4)
+- A `uname` or `gname` of more than 256 characters in a global PAX
+  header stops the archive with a `TAR_BAD_ARCHIVE` error. Before,
+  `delete()`, and `create()` with an archive as input, wrote the name
+  again for each entry, so a small archive gave very large output.
+  (GHSA-9524-3r95-jqrp)
 
 ## 8.1
 

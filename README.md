@@ -1698,6 +1698,8 @@ these:
   `linkpath` after a GNU long link name. A PAX header after a GNU
   long name is read if it does not give the same field.
 - A `size`, `path`, or `linkpath` in a global PAX header.
+- A `uname` or `gname` of more than 256 characters in a global PAX
+  header.
 - A prefix in a header with a magic that starts with `ustar`, and
   that is not `ustar` and a NUL, and not the GNU magic.
 - A GNU sparse header (type `S`) that says that extension blocks

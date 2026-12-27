@@ -67,6 +67,11 @@ const extentsUsed = (buf: Uint8Array, off: number, count: number) => {
 }
 
 // The text up to the first NUL.
+// The most characters of a `uname` or `gname` in a global PAX header.
+// A command that writes the entries again writes the name for each
+// entry, so a long name makes the output much larger than the input.
+const MAX_GLOBAL_NAME = 256
+
 const cstring = (buf: Uint8Array) => {
   const nul = buf.indexOf(0)
   return decodeUtf8(buf, 0, nul === -1 ? buf.length : nul)
@@ -598,6 +603,12 @@ export class Parser<E extends EntryData = EntryData> {
       pax.linkpath !== undefined
     ) {
       this.#abort('size or path in a global PAX header', header)
+    }
+    if (
+      (pax.uname?.length ?? 0) > MAX_GLOBAL_NAME ||
+      (pax.gname?.length ?? 0) > MAX_GLOBAL_NAME
+    ) {
+      this.#abort('long uname or gname in a global PAX header', header)
     }
     this.#gex = pax
   }

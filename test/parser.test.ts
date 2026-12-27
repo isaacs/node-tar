@@ -1417,6 +1417,37 @@ describe('pending PAX fields apply to the next file entry only', () => {
     ])
   })
 
+  test('a global uname and gname of 256 characters apply', () => {
+    const name = 'a'.repeat(256)
+    const { entries } = parse([
+      pax(
+        [
+          ['uname', name],
+          ['gname', name],
+        ],
+        true,
+      ),
+      file('f'),
+      EOA,
+    ])
+    assert.match(entries, [{ path: 'f', uname: name, gname: name }])
+  })
+
+  // A command that writes the entries again writes the name for each
+  // entry.
+  test('a longer global uname or gname is an error (GHSA-9524-3r95-jqrp)', () => {
+    for (const key of ['uname', 'gname']) {
+      assert.throws(
+        () => parse([pax([[key, 'a'.repeat(257)]], true), file('f'), EOA]),
+        {
+          message:
+            'TAR_BAD_ARCHIVE: long uname or gname in a global PAX header',
+          code: 'TAR_BAD_ARCHIVE',
+        },
+      )
+    }
+  })
+
   test('a local PAX header applies to one entry', () => {
     const { entries } = parse([
       pax([['path', 'renamed']]),
