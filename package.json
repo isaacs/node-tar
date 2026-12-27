@@ -40,7 +40,7 @@
     "oxlint": "^1.98.0",
     "playwright-core": "^1.65.1",
     "tshy": "^5.1.0",
-    "ubqtest": "^1.5.0"
+    "ubqtest": "^2.0.0"
   },
   "license": "BlueOak-1.0.0",
   "engines": {
