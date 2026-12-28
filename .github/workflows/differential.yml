@@ -58,7 +58,7 @@ jobs:
           TAR_DIFF_COUNT: ${{ github.event_name == 'schedule' && '2000' || '150' }}
 
   # A failed weekly run opens one issue. It opens no more while an
-  # issue with the label is open.
+  # issue with the label is open. The label must be in the repository.
   report:
     needs: differential
     if: failure() && github.event_name == 'schedule'
@@ -68,8 +68,6 @@ jobs:
     steps:
       - name: Open an issue
         run: |
-          gh label create "$LABEL" \
-            --description "The weekly differential run failed" || true
           open=$(gh issue list --label "$LABEL" --state open \
             --json number --jq length)
           if [ "$open" != "0" ]; then
