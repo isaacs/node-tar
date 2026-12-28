@@ -1159,8 +1159,9 @@ describe('the open with O_EXCL, in memory', () => {
     O_EXCL: 8,
     O_NOFOLLOW: 16,
   }
+  // The first entry has no mode, so the open gets the default mode.
   const data = cat(
-    ent({ path: 'new', type: 'File' }, 'new'),
+    ent({ path: 'new', type: 'File', mode: undefined }, 'new'),
     ent({ path: 'old', type: 'File' }, 'new'),
     ent({ path: 'bad', type: 'File' }, 'new'),
     EOA,
