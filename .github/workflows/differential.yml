@@ -56,3 +56,38 @@ jobs:
           TAR_DIFF_TOOLS: bsdtar,gnutar,python
           TAR_DIFF_SEED: ${{ github.event_name == 'schedule' && github.run_id || '1' }}
           TAR_DIFF_COUNT: ${{ github.event_name == 'schedule' && '2000' || '150' }}
+
+  # A failed weekly run opens one issue. It opens no more while an
+  # issue with the label is open.
+  report:
+    needs: differential
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue
+        run: |
+          gh label create "$LABEL" \
+            --description "The weekly differential run failed" || true
+          open=$(gh issue list --label "$LABEL" --state open \
+            --json number --jq length)
+          if [ "$open" != "0" ]; then
+            echo "An issue is open. No new issue."
+            exit 0
+          fi
+          gh issue create --label "$LABEL" \
+            --title "The weekly differential run failed" \
+            --body "Run: $RUN_URL
+
+          To get the same archives:
+
+              TAR_DIFF_TOOLS=bsdtar,gnutar,python TAR_DIFF_SEED=$RUN_ID TAR_DIFF_COUNT=2000 npx ubq test/differential.test.ts
+
+          The log of the run shows the versions of the tools."
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LABEL: differential-failure
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

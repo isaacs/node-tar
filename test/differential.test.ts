@@ -671,8 +671,11 @@ const required = (process.env.TAR_DIFF_TOOLS ?? '').split(',')
 // Cases where one tool is different from this package and from the
 // two other tools.
 const known: Record<string, RegExp | undefined> = {
-  // bsdtar does not list a volume header.
-  bsdtar: /type "V"/,
+  // bsdtar does not list a volume header. It reads type `A` as a
+  // Solaris ACL for the next entry, and does not list it. It reads
+  // the ACL only when it gets the next entry, so a bad ACL gives no
+  // error if a null block is next.
+  bsdtar: /type "V"|type "A".* one null block before the last entry/,
   // Python keeps the text after a NUL in a PAX path. After a GNU long
   // name entry with no body, it gives an entry with no name. It uses
   // the prefix after the GNU magic and after a magic that is not
