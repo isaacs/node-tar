@@ -1,6 +1,6 @@
 import { CwdError } from './cwd-error.js'
 import { SymlinkError } from './symlink-error.js'
-import type { ExtractFS, ExtractFSSync } from './fs.js'
+import type { ExtractFS, ExtractFSSync, ExtractStats } from './fs.js'
 import { relative } from './path.js'
 
 /** The options of `mkdir`. Each path has `/` separators. */
@@ -19,6 +19,14 @@ export type MkdirOptions = {
   /** The absolute path of the extraction directory. */
   cwd: string
   mode: number
+  /**
+   * A directory at `cwd` or below it that has no symbolic link in
+   * its path. The check of the parts starts below it. The default
+   * is `cwd`.
+   */
+  base?: string
+  /** Called for each part that is a directory when it is checked. */
+  onDir?: (path: string, st: ExtractStats) => void
 }
 
 type ErrorWithCode = Error & { code?: string }
@@ -89,13 +97,17 @@ export const mkdir = async (
     const first = await fs.mkdir(dir, { mode, recursive: true })
     if (first) made = chain(first, dir)
   } else {
-    const parts = relative(cwd, dir).split('/')
-    let part = cwd
+    const base = opt.base ?? cwd
+    const parts = dir === base ? [] : relative(base, dir).split('/')
+    let part = base
     for (let i = 0; i < parts.length; i++) {
       part = child(part, parts[i] as string)
       // Most parts exist. A failed `mkdir` costs more than `lstat`.
       const was = await fs.lstat(part).catch(() => undefined)
-      if (was?.isDirectory()) continue
+      if (was?.isDirectory()) {
+        opt.onDir?.(part, was)
+        continue
+      }
       try {
         await fs.mkdir(part, { mode })
       } catch (er) {
@@ -158,15 +170,19 @@ export const mkdirSync = (
     const first = fs.mkdirSync(dir, { mode, recursive: true })
     if (first) made = chain(first, dir)
   } else {
-    const parts = relative(cwd, dir).split('/')
-    let part = cwd
+    const base = opt.base ?? cwd
+    const parts = dir === base ? [] : relative(base, dir).split('/')
+    let part = base
     for (let i = 0; i < parts.length; i++) {
       part = child(part, parts[i] as string)
       let was
       try {
         was = fs.lstatSync(part)
       } catch {}
-      if (was?.isDirectory()) continue
+      if (was?.isDirectory()) {
+        opt.onDir?.(part, was)
+        continue
+      }
       try {
         fs.mkdirSync(part, { mode })
       } catch (er) {

@@ -43,6 +43,16 @@
   sparse size for the body in some of these cases, so an archive
   could show entries to this package that those programs do not
   show. (GHSA-qxm3-8v55-5657)
+- `extract()` keeps a record of the directories that it checked for
+  symbolic links, with the device number and the inode number of
+  each. For the next entry below a known directory, one `lstat`
+  shows that it is the same directory, and only the parts of the path
+  below it are checked. Before, each entry had two checks of each
+  parent directory, so a small archive that repeats one deep path
+  took minutes. An archive of 200 entries at a depth of 400 took
+  1.3 s, and now takes 0.1 s. The `lstat` of a custom `ExtractFS` can
+  give `dev` and `ino`. Without `ino`, the extraction is as slow as
+  before. (GHSA-3p46-7fcv-8jh8)
 
 ## 8.1
 

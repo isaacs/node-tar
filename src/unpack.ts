@@ -19,6 +19,7 @@ import {
   type TarInputSync,
   type UnpackOptions,
 } from './options.js'
+import { KnownDirs } from './known-dirs.js'
 import { PathReservations } from './path-reservations.js'
 import {
   dirname,
@@ -509,13 +510,10 @@ export class UnpackBase<
    * target of a link entry. None of them can be a symbolic link.
    */
   linkParts(entry: E, absolute: string): string[] {
-    const linkpath = String(entry.linkpath)
-    return entry.type === 'Link'
-      ? linkpath.split('/')
-      : relative(
-          this.cwd,
-          this.resolve(this.dirname(absolute), linkpath),
-        ).split('/')
+    const { cwd } = this
+    const from = entry.type === 'Link' ? cwd : this.dirname(absolute)
+    const target = this.resolve(from, String(entry.linkpath))
+    return target === cwd ? [] : relative(cwd, target).split('/')
   }
 
   /**
@@ -529,6 +527,45 @@ export class UnpackBase<
     const { cwd } = this
     const parent = absolute === cwd ? cwd : this.dirname(absolute)
     return parent === cwd ? [] : relative(cwd, parent).split('/')
+  }
+
+  /**
+   * The directories that this extraction found with no symbolic link
+   * in their path.
+   */
+  knownDirs: KnownDirs = new KnownDirs()
+
+  /** The path of the first `depth` parts below the extraction directory. */
+  partsPath(parts: string[], depth: number): string {
+    return this.resolve(this.cwd, parts.slice(0, depth).join('/'))
+  }
+
+  /**
+   * The options to make a directory below the extraction directory.
+   * The check of the path starts below `known`, the count of the
+   * first parts that are a known directory. Each directory that the
+   * check finds is recorded.
+   */
+  mkdirBelow(mode: number, parts: string[], known: number): MkdirOptions {
+    const { cwd, knownDirs } = this
+    return {
+      ...this.mkdirOptions(mode),
+      base: this.partsPath(parts, known),
+      onDir: (path, st) => {
+        const found = relative(cwd, path).split('/')
+        knownDirs.add(found, found.length, st)
+      },
+    }
+  }
+
+  /**
+   * The extraction removes the directory at this path. On Windows, a
+   * directory can also have a short name, so no directory stays
+   * known.
+   */
+  forgetDir(absolute: string): void {
+    if (this.win32) this.knownDirs.clear()
+    else this.knownDirs.remove(relative(this.cwd, absolute).split('/'))
   }
 
   /** The error for a link target that goes through a symbolic link. */
@@ -668,8 +705,33 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
     )
   }
 
-  #mkdir(dir: string, mode: number): Promise<void> {
-    return mkdir(this.#fs, dir, this.mkdirOptions(mode))
+  async #mkdir(dir: string, mode: number): Promise<void> {
+    if (dir === this.cwd || this.preservePaths) {
+      return mkdir(this.#fs, dir, this.mkdirOptions(mode))
+    }
+    const parts = relative(this.cwd, dir).split('/')
+    const known = await this.#known(parts)
+    return mkdir(this.#fs, dir, this.mkdirBelow(mode, parts, known))
+  }
+
+  // The count of the first parts that are a known directory. One
+  // `lstat` shows that it is the same directory now.
+  async #known(parts: string[]): Promise<number> {
+    const found = this.knownDirs.find(parts)
+    if (!found) return 0
+    const { depth } = found
+    const st = await this.#fs
+      .lstat(this.partsPath(parts, depth))
+      .catch(() => undefined)
+    if (
+      st?.isDirectory() &&
+      st.dev === found.dev &&
+      st.ino === found.ino
+    ) {
+      return depth
+    }
+    this.knownDirs.forget(parts.slice(0, depth))
+    return 0
   }
 
   // The extraction directory must exist. Entries that start at the
@@ -727,9 +789,10 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
           await fs.chmod(absolute, entry.mode)
         }
       } else if (absolute !== cwd) {
-        await (st.isDirectory()
-          ? fs.rmdir(absolute)
-          : this.#unlink(absolute))
+        if (st.isDirectory()) {
+          this.forgetDir(absolute)
+          await fs.rmdir(absolute)
+        } else await this.#unlink(absolute)
       }
     }
 
@@ -757,12 +820,14 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
 
   async #ensureNoSymlink(parts: string[]): Promise<void> {
     if (this.preservePaths) return
-    let t = this.cwd
-    for (const p of parts) {
-      t = this.resolve(t, p)
+    let i = await this.#known(parts)
+    let t = this.partsPath(parts, i)
+    while (i < parts.length) {
+      t = this.resolve(t, parts[i++] as string)
       const st = await this.#fs.lstat(t).catch(() => undefined)
       if (!st) return
       if (st.isSymbolicLink()) throw this.symlinkError(t, parts)
+      if (st.isDirectory()) this.knownDirs.add(parts, i, st)
     }
   }
 
@@ -1020,7 +1085,33 @@ export class UnpackSync extends UnpackBase<
   }
 
   #mkdir(dir: string, mode: number): void {
-    mkdirSync(this.#fs, dir, this.mkdirOptions(mode))
+    if (dir === this.cwd || this.preservePaths) {
+      return mkdirSync(this.#fs, dir, this.mkdirOptions(mode))
+    }
+    const parts = relative(this.cwd, dir).split('/')
+    const known = this.#known(parts)
+    mkdirSync(this.#fs, dir, this.mkdirBelow(mode, parts, known))
+  }
+
+  // The count of the first parts that are a known directory. One
+  // `lstat` shows that it is the same directory now.
+  #known(parts: string[]): number {
+    const found = this.knownDirs.find(parts)
+    if (!found) return 0
+    const { depth } = found
+    let st: ExtractStats | undefined
+    try {
+      st = this.#fs.lstatSync(this.partsPath(parts, depth))
+    } catch {}
+    if (
+      st?.isDirectory() &&
+      st.dev === found.dev &&
+      st.ino === found.ino
+    ) {
+      return depth
+    }
+    this.knownDirs.forget(parts.slice(0, depth))
+    return 0
   }
 
   #extract(entry: ReadEntrySync, reader: TarReaderSync): void {
@@ -1068,8 +1159,10 @@ export class UnpackSync extends UnpackBase<
           fs.chmodSync(absolute, entry.mode)
         }
       } else if (absolute !== cwd) {
-        if (st.isDirectory()) fs.rmdirSync(absolute)
-        else this.#unlink(absolute)
+        if (st.isDirectory()) {
+          this.forgetDir(absolute)
+          fs.rmdirSync(absolute)
+        } else this.#unlink(absolute)
       }
     }
 
@@ -1099,9 +1192,10 @@ export class UnpackSync extends UnpackBase<
 
   #ensureNoSymlink(parts: string[]): void {
     if (this.preservePaths) return
-    let t = this.cwd
-    for (const p of parts) {
-      t = this.resolve(t, p)
+    let i = this.#known(parts)
+    let t = this.partsPath(parts, i)
+    while (i < parts.length) {
+      t = this.resolve(t, parts[i++] as string)
       let st: ExtractStats
       try {
         st = this.#fs.lstatSync(t)
@@ -1109,6 +1203,7 @@ export class UnpackSync extends UnpackBase<
         return
       }
       if (st.isSymbolicLink()) throw this.symlinkError(t, parts)
+      if (st.isDirectory()) this.knownDirs.add(parts, i, st)
     }
   }
 

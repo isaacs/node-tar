@@ -42,6 +42,14 @@ export type ExtractStats = {
   nlink: number
   mode: number
   mtime: Date
+  /**
+   * The device number and the inode number. If `lstat` gives no
+   * `ino`, or the number 0, the extraction checks each parent
+   * directory of each entry again, and an archive with deep paths
+   * is slow.
+   */
+  dev?: number
+  ino?: number
 }
 
 /** The subset of a `FileHandle` that the extraction uses. */

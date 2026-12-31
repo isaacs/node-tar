@@ -1100,6 +1100,176 @@ describe('a parent directory becomes a symbolic link', () => {
   }
 })
 
+// The extraction checked each parent directory of each entry two
+// times, so the cost of an archive that repeats one deep path grew
+// with the square of the depth. GHSA-3p46-7fcv-8jh8.
+describe('directories that the extraction checked before', () => {
+  const lstats = (calls: unknown[][]) =>
+    calls.filter(c => c[0] === 'lstat').length
+
+  for (const mode of modes) {
+    test(`entries in one deep directory, ${mode}`, async () => {
+      const cwd = testdir({})
+      const deep = 'a/'.repeat(30)
+      const count = 200
+      const { warnings, calls } = await runExtract(
+        mode,
+        { cwd },
+        cat(
+          ...Array.from({ length: count }, (_, i) =>
+            ent({ path: `${deep}f${i}`, type: 'File' }, 'x'),
+          ),
+          hard('link', deep + 'f0'),
+          link(deep + 'symlink', 'f0'),
+          EOA,
+        ),
+        {},
+      )
+      assert.deepEqual(warnings, [])
+      assert.equal(read(cwd, deep, 'f199'), 'x')
+      assert.equal(read(cwd, 'link'), 'x')
+      assert.equal(read(cwd, deep, 'symlink'), 'x')
+      // An entry needs 60 calls for the 30 directories if none of
+      // them is known. That is so for the first entry, and for the
+      // 15 entries that can start at the same time. Each other entry
+      // needs 4 at most.
+      const n = lstats(calls)
+      assert(n < 16 * 60 + 4 * (count + 2), `${n} lstat calls`)
+    })
+
+    test(`directories below a known directory, ${mode}`, async () => {
+      const cwd = testdir({})
+      const deep = 'a/'.repeat(30)
+      const count = 100
+      const { warnings, calls } = await runExtract(
+        mode,
+        { cwd },
+        cat(
+          ...Array.from({ length: count }, (_, i) =>
+            ent({ path: `${deep}b${i}/f`, type: 'File' }, 'x'),
+          ),
+          EOA,
+        ),
+        {},
+      )
+      assert.deepEqual(warnings, [])
+      assert.equal(read(cwd, deep, 'b99/f'), 'x')
+      const n = lstats(calls)
+      // Entries that start at the same time do the same checks.
+      assert(n < 32 * 60 + 6 * count, `${n} lstat calls`)
+    })
+
+    // A different process moves a parent directory, and puts a
+    // symbolic link to a different directory in its place.
+    test(`a known directory behind a new symbolic link, ${mode}`, async () => {
+      const top = testdir({ in: {}, out: { e: {} } })
+      const cwd = resolve(top, 'in')
+      const out = resolve(top, 'out')
+      let swapped = false
+      const { warnings } = await runExtract(
+        mode,
+        { cwd, jobs: 1 },
+        cat(
+          ent({ path: 'd/e/one', type: 'File' }, 'one'),
+          ent({ path: 'd/e/two', type: 'File' }, 'two'),
+          ent({ path: 'd/e/three', type: 'File' }, 'three'),
+          EOA,
+        ),
+        {
+          open: (...args: unknown[]) => {
+            if (!/[\\/]d[\\/]e[\\/]two$/.test(String(args[0]))) return
+            swapped = true
+            nodeFs.renameSync(cwd + '/d', top + '/moved')
+            nodeFs.symlinkSync(out, cwd + '/d', 'junction')
+          },
+        },
+      )
+      assert.equal(swapped, true)
+      assert.match(brief(warnings), [
+        [
+          'TAR_ENTRY_ERROR',
+          'TAR_SYMLINK_ERROR: Cannot extract through symbolic link',
+        ],
+        [
+          'TAR_ENTRY_ERROR',
+          'TAR_SYMLINK_ERROR: Cannot extract through symbolic link',
+        ],
+      ])
+      assert.match(warnings[0]?.[2], { symlink: cwd + '/d' })
+      assert.equal(read(top, 'moved/e/one'), 'one')
+      // The extraction wrote no content through the link.
+      assert.equal(read(out, 'e/two'), '')
+      assert.deepEqual(nodeFs.readdirSync(out + '/e'), ['two'])
+    })
+
+    test(`the lstat of a known directory fails, ${mode}`, async () => {
+      const cwd = testdir({})
+      let count = 0
+      const { warnings } = await runExtract(
+        mode,
+        { cwd, jobs: 1 },
+        cat(
+          ent({ path: 'd/e/one', type: 'File' }, 'one'),
+          ent({ path: 'd/e/two', type: 'File' }, 'two'),
+          EOA,
+        ),
+        {
+          // The first entry makes `d/e`, and then checks it. The
+          // third call is the check of the known directory.
+          lstat: (path: unknown) => {
+            if (/[\\/]d[\\/]e$/.test(String(path)) && ++count === 3) {
+              throw new Error('lstat fails')
+            }
+          },
+        },
+      )
+      assert.deepEqual(warnings, [])
+      assert(count > 3)
+      assert.equal(read(cwd, 'd/e/two'), 'two')
+    })
+
+    test(`the archive replaces a known directory with a link, ${mode}`, async () => {
+      const cwd = testdir({})
+      const { warnings } = await runExtract(
+        mode,
+        { cwd },
+        cat(
+          ent({ path: 't/x', type: 'File' }, 'x'),
+          dir('d/e/'),
+          dir('d/e/'),
+          link('d/e', '../t'),
+          ent({ path: 'd/e/y', type: 'File' }, 'y'),
+          ent({ path: 'd/z', type: 'File' }, 'z'),
+          EOA,
+        ),
+      )
+      assert.match(brief(warnings), [
+        [
+          'TAR_ENTRY_ERROR',
+          'TAR_SYMLINK_ERROR: Cannot extract through symbolic link',
+        ],
+      ])
+      assert.deepEqual(nodeFs.readdirSync(cwd + '/t'), ['x'])
+      assert.equal(read(cwd, 'd/z'), 'z')
+    })
+
+    for (const platform of ['posix', 'win32'] as const) {
+      test(`a directory is removed, ${platform}, ${mode}`, async () => {
+        const { fs, fsSync, nodes } = memFs('/root')
+        nodes.set('/root/d', null)
+        const opt = {
+          cwd: '/root',
+          platform,
+          input: cat(link('d', 't'), EOA),
+        }
+        if (mode === 'sync') extractSync({ ...opt, fs: fsSync })
+        else await extract({ ...opt, fs })
+        assert.deepEqual([...nodes.keys()], ['/root', '/root/d'])
+      })
+    }
+  }
+})
+
 // On Windows, an open with O_EXCL follows a symbolic link whose
 // target does not exist, and makes the target. GHSA-h4px-73qx-fmc4.
 describe('a symbolic link to no file, at the path of a file entry', () => {

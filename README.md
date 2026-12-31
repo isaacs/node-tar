@@ -297,6 +297,11 @@ Notes for an `ExtractFS`:
 - `chown` and `lchown` are called only when the options set an owner.
   `chmod` is called only with the `chmod` option. `rename` is called
   only with `platform: 'win32'`.
+- `extract()` uses the `dev` and `ino` numbers of an `lstat` result to
+  know a directory that it checked before. They are optional. If a
+  result has no `ino`, or the number 0, `extract()` checks each
+  parent directory of each entry again, and an archive with deep
+  paths is slow.
 
 Notes for a `CreateFS`:
 
@@ -1666,6 +1671,10 @@ Order and resources:
   written in the order of the archive. A link also waits for the entry
   of its target. Paths that differ only in case or in Unicode form are
   the same path for this rule.
+- The extraction checks each parent directory of an entry for a
+  symbolic link, and keeps a record of the directories that it
+  checked. For a path below a known directory, it checks that
+  directory with one `lstat`, and then only the parts below it.
 - The decompression ratio is limited. See
   [`maxDecompressionRatio`](#maxdecompressionratio).
 - A PAX header or a GNU long name entry of more than
@@ -1801,7 +1810,12 @@ In `extract()`:
   written to a file. But the empty file, the directory, or the link
   can be made at the place that the symbolic link gives, and an
   object can be removed there. A process that puts the directory
-  back before the second check is not found.
+  back before the second check is not found. For a parent directory
+  that the extraction checked for an entry before, the check is one
+  `lstat` of its path: it must be the same directory (the same
+  device number and inode number), and not a symbolic link. So a
+  process that moves a directory above it, and puts a symbolic link
+  to the new place of that directory there, is not found.
 - The path of a link target is changed after it is checked and before
   the link is made.
 - Where the file system has no `O_NOFOLLOW` (Windows, or an `fs`
