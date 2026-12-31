@@ -19,9 +19,10 @@ import {
   type PackOptionsBase,
   type PackOptionsSync,
 } from './options.js'
-import { isAbsolute, relative, resolve } from './path.js'
+import { basename, isAbsolute, relative, resolve } from './path.js'
 import type { ReadEntry, ReadEntrySync } from './read-entry.js'
 import { stripAbsolutePath } from './strip-absolute-path.js'
+import { stripTrailingSlashes } from './strip-trailing-slashes.js'
 import { toStream } from './to-stream.js'
 import { warn } from './warn.js'
 import { win32IsAbsolute, win32Resolve } from './win32-path.js'
@@ -32,6 +33,8 @@ const noop = () => {}
 
 const blockLength = (size: number) => 512 * Math.ceil(size / 512)
 const slashes = (path: string) => path.replaceAll('\\', '/')
+// True for a path that only a directory can have: empty, `.`, or `..`.
+const isDirName = (path: string) => /^\.{0,2}$/.test(path)
 // The identity of a file: a key for a `Map`, and a value to compare.
 // The key of two `bigint` values is the key of the same two numbers.
 const idOf = (id: FileId) => `${id.dev}:${id.ino}`
@@ -187,8 +190,9 @@ export abstract class PackBase<
   protected head?: QueueNode<PackJob | WriteEntry | E | S>
   protected tail?: QueueNode<PackJob | WriteEntry | E | S>
   protected wake?: () => void
-  // The first path of each file that has more than one link.
-  #links = new Map<string, string>()
+  // The first path of each file that has more than one link. Not the
+  // job, which holds the content of the file.
+  #links = new Map<string, { path: string; absolute: string }>()
 
   constructor(
     opt: PackOptionsBase<E> & { fs?: FS },
@@ -360,13 +364,18 @@ export abstract class PackBase<
       // A path that is added two times is a file each time: a link to
       // itself cannot be extracted.
       if (
-        target !== job.absolute &&
-        target?.startsWith(cwd.endsWith('/') ? cwd : cwd + '/')
+        target &&
+        target.absolute !== job.absolute &&
+        target.absolute.startsWith(cwd.endsWith('/') ? cwd : cwd + '/')
       ) {
-        job.linkpath = relative(cwd, target)
+        const path = relative(cwd, target.absolute)
+        // If the path is all root, use the name of the target entry.
+        job.linkpath = isDirName(this.#strip(path)[1])
+          ? this.#fileName(target.path, target.absolute)[1]
+          : path
         return 'Link'
       }
-      this.#links.set(key, job.absolute)
+      this.#links.set(key, { path: job.path, absolute: job.absolute })
     }
     return 'File'
   }
@@ -468,6 +477,26 @@ export abstract class PackBase<
     return this.#finish(new WriteEntry(item, item.body), false)
   }
 
+  // The root to remove from a path, and the rest of the path.
+  #strip(path: string): [string, string] {
+    return this.opt.preservePaths ? ['', path] : stripAbsolutePath(path)
+  }
+
+  // The same, for a path from the disk that is not a directory. Other
+  // tar programs read a name with a slash at its end as a directory
+  // with no body, and then read the body as headers. A file name such
+  // as `z:` is all root, so keep it, with `./` before it.
+  #fileName(path: string, absolute: string): [string, string] {
+    path = stripTrailingSlashes(path)
+    const res = this.#strip(path)
+    if (!isDirName(res[1])) return res
+    const name = basename(absolute)
+    return [
+      path.slice(0, path.lastIndexOf('/') + 1),
+      './' + (this.win32 ? winchars.decode(name) : name),
+    ]
+  }
+
   // Apply the options to the fields of the entry.
   #finish(entry: WriteEntry, fromPath: boolean): WriteEntry {
     const { opt, win32 } = this
@@ -478,9 +507,10 @@ export abstract class PackBase<
     }
     // Decode first, so that a decoded `:` is a part of the root.
     if (fromPath && win32) entry.path = winchars.decode(entry.path)
-    const [root, stripped] = opt.preservePaths
-      ? ['', entry.path]
-      : stripAbsolutePath(entry.path)
+    const [root, stripped] =
+      fromPath && !dir
+        ? this.#fileName(entry.path, entry.absolute as string)
+        : this.#strip(entry.path)
     entry.path = stripped
     if (fromPath && entry.path === '') entry.path = './'
     if (root) {

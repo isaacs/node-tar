@@ -1082,6 +1082,129 @@ describe('warnings for an absolute path', () => {
   })
 })
 
+// GHSA-3c99-vr5j-vjcc
+describe('a file is not an entry with the name of a directory', () => {
+  const posixNames = isWindows && 'Windows cannot make these names'
+  // The type, path, and body of each entry that is not a directory.
+  const found = (data: Buffer) =>
+    read(data)
+      .filter(f => f.entry.type !== 'Directory')
+      .map(f => [f.entry.type, f.entry.path, f.body])
+
+  each(
+    'a file name that is all root is kept',
+    async mode => {
+      const names = ['C:\\', '\\', '\\\\', 'c:.', 'c:..', 'c:d:', 'z:']
+      const cwd = testdir(Object.fromEntries(names.map(n => [n, n])))
+      for (const items of [names, ['./'], ['.']]) {
+        const { warnings, onwarn } = warner()
+        const data = await mode.run({ cwd, onwarn }, items)
+        assert.deepEqual(
+          found(data),
+          names.map(n => ['File', './' + n, n]),
+        )
+        assert.deepEqual(warnings, [])
+      }
+      const kept = await mode.run({ cwd, preservePaths: true }, names)
+      assert.deepEqual(
+        found(kept),
+        names.map(n => ['File', n, n]),
+      )
+    },
+    posixNames,
+  )
+
+  each(
+    'the root before such a name is removed, with a warning',
+    async mode => {
+      const cwd = testdir({ 'c:': { 'z:': 'z' } })
+      const { warnings, onwarn } = warner()
+      const data = await mode.run({ cwd, onwarn }, ['c:/z:'])
+      assert.deepEqual(found(data), [['File', './z:', 'z']])
+      assert.match<unknown>(warnings, [
+        ['TAR_ENTRY_INFO', 'stripping c:/ from absolute path', any.object],
+      ])
+    },
+    posixNames,
+  )
+
+  each(
+    'a symbolic link',
+    async mode => {
+      const cwd = testdir({})
+      nodeFs.symlinkSync('target', cwd + '/z:')
+      const data = await mode.run({ cwd }, ['z:', 'z:/'])
+      const link = ['SymbolicLink', './z:', '']
+      assert.deepEqual(found(data), [link, link])
+    },
+    posixNames,
+  )
+
+  each('win32: a decoded name that is all root is kept', async mode => {
+    const names = ['c\uf03a', 'c\uf03ad\uf03a'] as const
+    const cwd = testdir(Object.fromEntries(names.map(n => [n, n])))
+    const { warnings, onwarn } = warner()
+    const data = await mode.run({ cwd, platform: 'win32', onwarn }, [
+      ...names,
+    ])
+    assert.deepEqual(found(data), [
+      ['File', './c:', names[0]],
+      ['File', './c:d:', names[1]],
+    ])
+    assert.deepEqual(warnings, [])
+  })
+
+  for (const preservePaths of [false, true]) {
+    each(
+      `slashes at the end of a path, preservePaths=${preservePaths}`,
+      async mode => {
+        const cwd = testdir({ f: 'f', d: { g: 'g' } })
+        const data = await mode.run({ cwd, preservePaths }, [
+          'f/',
+          'd/g//',
+        ])
+        assert.deepEqual(found(data), [
+          ['File', 'f', 'f'],
+          ['File', 'd/g', 'g'],
+        ])
+        // A cwd that is a file.
+        const file = { cwd: cwd + '/f', preservePaths }
+        assert.deepEqual(found(await mode.run(file, ['.', ''])), [
+          ['File', './f', 'f'],
+          ['File', './f', 'f'],
+        ])
+      },
+    )
+  }
+
+  each('a hard link has the name of its target entry', async mode => {
+    // The cwd is a POSIX path on each system, so no file is real.
+    const stat = Object.assign(nodeFs.lstatSync(import.meta.filename), {
+      nlink: 2,
+      size: 0,
+    })
+    const over: Over = {
+      async: { lstat: async () => stat },
+      sync: { lstatSync: () => stat },
+    }
+    for (const [target, name] of [
+      ['z:', './z:'],
+      ['c:/z:', './z:'],
+      ['./c:/z:', './c:/z:'],
+    ] as const) {
+      const data = await mode.run(
+        { platform: 'posix', cwd: '/x' },
+        [target, 'link'],
+        over,
+      )
+      assert.match(read(data), [
+        { entry: { type: 'File', path: name } },
+        { entry: { type: 'Link', path: 'link', linkpath: name } },
+      ])
+    }
+  })
+})
+
 describe('noDirRecurse and follow', () => {
   each('noDirRecurse does not read the directory', async mode => {
     const { calls, over } = tracked()

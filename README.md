@@ -824,7 +824,10 @@ Options:
   - A time can be 1 ms less than the time without the option.
 - `noDirRecurse` Add a directory without the entries in it.
 - `preservePaths` Keep a root at the start of a path, such as `/`. By
-  default the root is removed, with a `TAR_ENTRY_INFO` warning.
+  default the root is removed, with a `TAR_ENTRY_INFO` warning. If
+  nothing is left of the path of a file or a link, such as a file
+  named `z:`, the entry keeps the file name, with `./` before it:
+  `./z:`.
 - `noPax` Write no PAX header. A PAX header holds the fields that do
   not fit the basic header, such as a long path. Other tar programs
   can need it.

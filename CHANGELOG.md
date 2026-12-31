@@ -53,6 +53,14 @@
   1.3 s, and now takes 0.1 s. The `lstat` of a custom `ExtractFS` can
   give `dev` and `ino`. Without `ino`, the extraction is as slow as
   before. (GHSA-3p46-7fcv-8jh8)
+- `create()`, `replace()`, `update()`, and `Pack` keep the name of a
+  file or a link from the disk if the name is all root, such as `z:`
+  or `\` on POSIX. The entry is `./z:`. They also remove each slash
+  from the end of the path of a file or a link, also with
+  `preservePaths`. Before, such a file was an entry with the name `./`
+  or `f/`, and with a body. GNU tar and bsdtar read that body as
+  headers, so a file could add entries to the archive.
+  (GHSA-3c99-vr5j-vjcc)
 
 ## 8.1
 
