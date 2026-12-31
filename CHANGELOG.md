@@ -61,6 +61,18 @@
   or `f/`, and with a body. GNU tar and bsdtar read that body as
   headers, so a file could add entries to the archive.
   (GHSA-3c99-vr5j-vjcc)
+- With `noPax`, an entry with a path or a link target that does not
+  fit the header is not added, with a `TAR_ENTRY_ERROR` warning.
+  Before, the entry got the first 99 bytes of the name, which is the
+  name of a different path. If the cut was after a slash, a file was
+  an entry with the name of a directory and a body, and GNU tar and
+  bsdtar read that body as headers.
+- The target of a hard link that `create()` writes is the name of the
+  target entry. Before, it was the path of the target below the
+  `cwd`, so the link had no target if a root was removed from the
+  name of the entry, as with an absolute path. With
+  `platform: 'win32'`, the target is decoded as the path is, and
+  `extract()` encodes the target of a hard link as it does the path.
 
 ## 8.1
 

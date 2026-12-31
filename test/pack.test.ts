@@ -277,20 +277,53 @@ describe('one path', () => {
     assert.deepEqual(calls, [`lstat ${resolve(files, 'zero-byte.txt')}`])
   })
 
-  for (const [name, noPax, length] of [
-    ['a very deep path has a PAX header', false, 2048],
-    ['a very deep path with noPax', true, 1024],
-  ] as const) {
-    each(name, async mode => {
-      let entry: WriteEntry | undefined
-      const data = await mode.run(
-        { cwd: files, noPax, onWriteEntry: e => (entry = e) },
-        [deep],
-      )
-      assert.equal(data.length, length + 1024)
-      assert.match(entry?.header, { needPax: true, path: deep, size: 100 })
+  each('a very deep path has a PAX header', async mode => {
+    let entry: WriteEntry | undefined
+    const data = await mode.run(
+      { cwd: files, onWriteEntry: e => (entry = e) },
+      [deep],
+    )
+    assert.equal(data.length, 2048 + 1024)
+    assert.match(entry?.header, { needPax: true, path: deep, size: 100 })
+  })
+
+  // With no PAX header, the header can hold only the first part of a
+  // long name. That is the name of a different file, or of a
+  // directory.
+  each('noPax: a path that does not fit is not added', async mode => {
+    const dir = 'p'.repeat(60) + '/' + 'd'.repeat(98)
+    const cwd = testdir({
+      [dir]: { ff: 'body' },
+      ['n'.repeat(120)]: 'long name',
+      ['s'.repeat(60)]: { ['t'.repeat(60)]: 'fits' },
+      short: 'short',
     })
-  }
+    const { warnings, onwarn } = warner()
+    const fits = 's'.repeat(60) + '/' + 't'.repeat(60)
+    const data = await mode.run({ cwd, noPax: true, onwarn }, [
+      dir + '/ff',
+      'n'.repeat(120),
+      fits,
+      new WriteEntry({ path: 'w'.repeat(101) }),
+      new WriteEntry({
+        path: 'link',
+        type: 'Link',
+        linkpath: 'l'.repeat(101),
+      }),
+      'short',
+    ])
+    assert.deepEqual(paths(data), [fits, 'short'])
+    assert.match<unknown>(warnings, [
+      [
+        'TAR_ENTRY_ERROR',
+        'path or link target too long for a header with noPax',
+        { path: dir + '/ff' },
+      ],
+      [any.string, any.string, { path: 'n'.repeat(120) }],
+      [any.string, any.string, { path: 'w'.repeat(101) }],
+      [any.string, any.string, { path: 'link' }],
+    ])
+  })
 
   // bsdtar gives a warning for a path that does not exist, and
   // writes the other paths.
@@ -1187,21 +1220,35 @@ describe('a file is not an entry with the name of a directory', () => {
       async: { lstat: async () => stat },
       sync: { lstatSync: () => stat },
     }
-    for (const [target, name] of [
+    for (const [target, name, to] of [
       ['z:', './z:'],
       ['c:/z:', './z:'],
       ['./c:/z:', './c:/z:'],
+      // The root is removed from the target also.
+      ['c:d', 'd'],
+      ['/x/sub/t', 'x/sub/t'],
+      ['./sub/t', './sub/t', 'sub/t'],
     ] as const) {
       const data = await mode.run(
-        { platform: 'posix', cwd: '/x' },
+        { platform: 'posix', cwd: '/x', onwarn: () => {} },
         [target, 'link'],
         over,
       )
       assert.match(read(data), [
         { entry: { type: 'File', path: name } },
-        { entry: { type: 'Link', path: 'link', linkpath: name } },
+        { entry: { type: 'Link', path: 'link', linkpath: to ?? name } },
       ])
     }
+    // The target is decoded, as the path of its entry is.
+    const data = await mode.run(
+      { platform: 'win32', cwd: 'c:/x' },
+      ['a\uf07cb', 'link'],
+      over,
+    )
+    assert.match(read(data), [
+      { entry: { type: 'File', path: 'a|b' } },
+      { entry: { type: 'Link', path: 'link', linkpath: 'a|b' } },
+    ])
   })
 })
 

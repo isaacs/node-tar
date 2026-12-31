@@ -1157,6 +1157,27 @@ describe('transmute chars on windows', () => {
       assert.equal(read(resolve(dir, uglyName)), '<|>?:')
     })
 
+    test(`the target of a hard link, ${mode}`, async () => {
+      const dir = testdir({})
+      const { warnings } = await runExtract(
+        mode,
+        { cwd: dir, platform: 'win32' },
+        makeTar([
+          { path: 'a|b', size: 1, type: 'File' },
+          'x',
+          { path: 'link', type: 'Link', linkpath: 'a|b' },
+          { path: 'sym', type: 'SymbolicLink', linkpath: 'a|b' },
+          '',
+          '',
+        ]),
+      )
+      assert.deepEqual(warnings, [])
+      assert.equal(read(resolve(dir, 'a\uf07cb')), 'x')
+      assert.equal(read(resolve(dir, 'link')), 'x')
+      // The target of a symbolic link is not changed.
+      assert.equal(nodeFs.readlinkSync(resolve(dir, 'sym')), 'a|b')
+    })
+
     test(`safely, with absolutes, ${mode}`, async () => {
       const data = makeTar([
         { path: 'c:/x/y/z/<|>?:.txt', size: 5, type: 'File' },

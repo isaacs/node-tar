@@ -49,6 +49,12 @@ export type HeaderData = {
 export class Header implements HeaderData {
   cksumValid: boolean = false
   needPax: boolean = false
+  /**
+   * `encode()` wrote only the first part of the path or of the link
+   * target, because it does not fit the header. Without a PAX header,
+   * the entry has a different name or a different target.
+   */
+  cut: boolean = false
   nullBlock: boolean = false
 
   block?: Uint8Array
@@ -251,6 +257,7 @@ export class Header implements HeaderData {
     const path = split[0]
     const prefix = split[1]
     this.needPax = !!split[2]
+    this.cut = split[2] || utf8Length(this.linkpath ?? '') > 100
 
     this.needPax = encString(buf, off, 100, path) || this.needPax
     this.needPax = encNumber(buf, off + 100, 8, this.mode) || this.needPax

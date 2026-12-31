@@ -19,7 +19,7 @@ import {
   type PackOptionsBase,
   type PackOptionsSync,
 } from './options.js'
-import { basename, isAbsolute, relative, resolve } from './path.js'
+import { basename, isAbsolute, resolve } from './path.js'
 import type { ReadEntry, ReadEntrySync } from './read-entry.js'
 import { stripAbsolutePath } from './strip-absolute-path.js'
 import { stripTrailingSlashes } from './strip-trailing-slashes.js'
@@ -368,11 +368,14 @@ export abstract class PackBase<
         target.absolute !== job.absolute &&
         target.absolute.startsWith(cwd.endsWith('/') ? cwd : cwd + '/')
       ) {
-        const path = relative(cwd, target.absolute)
-        // If the path is all root, use the name of the target entry.
-        job.linkpath = isDirName(this.#strip(path)[1])
-          ? this.#fileName(target.path, target.absolute)[1]
-          : path
+        // The target of the link is the name of the target entry,
+        // with no `./` before it if the name then has no root.
+        const name = this.#fileName(
+          this.win32 ? winchars.decode(target.path) : target.path,
+          target.absolute,
+        )[1]
+        const rest = name.replace(/^\.\//, '')
+        job.linkpath = this.#strip(rest)[0] ? name : rest
         return 'Link'
       }
       this.#links.set(key, { path: job.path, absolute: job.absolute })
@@ -475,6 +478,27 @@ export abstract class PackBase<
       return
     }
     return this.#finish(new WriteEntry(item, item.body), false)
+  }
+
+  /**
+   * The blocks to write before the body of the entry. With `noPax`,
+   * an entry whose path or link target does not fit the header is not
+   * written: the header can only hold a different name. Then the
+   * result is `undefined`, with a warning.
+   */
+  protected headBlocks(
+    entry: WriteEntry,
+    block?: Uint8Array,
+  ): Uint8Array[] | undefined {
+    const blocks = entry.encode(this.header, block)
+    if (!this.header.noPax || !entry.header?.cut) return blocks
+    warn(
+      this.opt,
+      'TAR_ENTRY_ERROR',
+      'path or link target too long for a header with noPax',
+      { entry, path: entry.path },
+    )
+    return undefined
   }
 
   // The root to remove from a path, and the rest of the path.
@@ -895,8 +919,11 @@ export class Pack
       await this.opt.onWriteEntry?.(entry)
       // The header goes in the space before a body that is in `buf`.
       const whole = buf && entry.body === body && entry.size === size
-      yield* entry.encode(this.header, whole ? buf : undefined)
-      if (!whole) yield* bodyBlocks(entry)
+      const head = this.headBlocks(entry, whole ? buf : undefined)
+      if (head) {
+        yield* head
+        if (!whole) yield* bodyBlocks(entry)
+      }
       ok = true
     } finally {
       if (handle) {
@@ -930,7 +957,9 @@ export class Pack
     const entry = this.addedEntry(item)
     if (!entry) return
     await this.opt.onWriteEntry?.(entry)
-    yield* entry.encode(this.header)
+    const head = this.headBlocks(entry)
+    if (!head) return
+    yield* head
     yield* bodyBlocks(entry)
   }
 }
@@ -1061,8 +1090,11 @@ export class PackSync
       // The header goes in the space before a body that is in `buf`.
       const whole =
         buf && entry.body === body && entry.size === Number(stat.size)
-      yield* entry.encode(this.header, whole ? buf : undefined)
-      if (!whole) yield* bodyBlocksSync(entry)
+      const head = this.headBlocks(entry, whole ? buf : undefined)
+      if (head) {
+        yield* head
+        if (!whole) yield* bodyBlocksSync(entry)
+      }
       ok = true
     } finally {
       // An error of close must not hide the first error.
@@ -1097,7 +1129,9 @@ export class PackSync
     const entry = this.addedEntry(item)
     if (!entry) return
     this.opt.onWriteEntry?.(entry)
-    yield* entry.encode(this.header)
+    const head = this.headBlocks(entry)
+    if (!head) return
+    yield* head
     yield* bodyBlocksSync(entry)
   }
 }

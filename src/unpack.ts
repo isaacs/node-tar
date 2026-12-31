@@ -391,6 +391,12 @@ export class UnpackBase<
       absolute = aRoot + wc.encode(absolute.slice(aRoot.length))
       const pRoot = win32Root(entry.path)
       entry.path = pRoot + wc.encode(entry.path.slice(pRoot.length))
+      // The target of a hard link is the path of an entry.
+      if (entry.type === 'Link' && entry.linkpath) {
+        const lRoot = win32Root(entry.linkpath)
+        entry.linkpath =
+          lRoot + wc.encode(entry.linkpath.slice(lRoot.length))
+      }
     }
     entry.absolute = absolute
 

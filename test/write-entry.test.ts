@@ -185,6 +185,7 @@ describe('encode', () => {
     const blocks = entry.encode({ noPax: true })
     assert.equal(blocks.length, 1)
     assert.equal(entry.header?.needPax, true)
+    assert.equal(entry.header?.cut, true)
     // The name field has the first 99 characters.
     assert.equal(
       Buffer.from(blocks[0] as Uint8Array)

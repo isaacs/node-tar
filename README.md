@@ -830,7 +830,9 @@ Options:
   `./z:`.
 - `noPax` Write no PAX header. A PAX header holds the fields that do
   not fit the basic header, such as a long path. Other tar programs
-  can need it.
+  can need it. An entry with a path or a link target that does not
+  fit the basic header is not added, with a `TAR_ENTRY_ERROR`
+  warning.
 - `noMtime` Write no `mtime`.
 - `mtime` A `Date`. The `mtime` of each entry.
 - `maxReadSize` The most bytes to read from a file at one time.
