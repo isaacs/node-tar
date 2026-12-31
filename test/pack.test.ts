@@ -1869,7 +1869,11 @@ describe('entries of another archive', () => {
       { onwarn },
       cat(
         ent({ path: 'old', type: 'SparseFile' }, 'packed'),
-        pax([['GNU.sparse.major', '1']]),
+        pax([
+          ['GNU.sparse.major', '1'],
+          ['GNU.sparse.minor', '0'],
+          ['GNU.sparse.realsize', '6'],
+        ]),
         file('new', 'packed'),
         file('f', 'f'),
         EOA,

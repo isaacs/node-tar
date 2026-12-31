@@ -5,6 +5,37 @@ import { basename } from './path.js'
 
 const SIMPLE_NUMBER = /^\d+$/
 
+// The fields of each version of the GNU sparse format, without the
+// `GNU.sparse.` prefix. Each version can also have a `name`.
+const SPARSE_FORMS = [
+  // 1.0, with the map in the body
+  ['major', 'minor', 'realsize'],
+  // 0.1
+  ['map', 'numblocks', 'size'],
+  // 0.0
+  ['numblocks', 'numbytes', 'offset', 'size'],
+].map(form => form.join())
+
+// Other tar programs use the fields of a GNU sparse format one by
+// one. Some of them use `size` or `realsize` as the size of the body
+// if the other fields of the format are not there, or if the header
+// also has a PAX `size`. So the fields are valid only as the complete
+// set of one version, with no PAX `size`.
+const checkSparse = (sparse: Map<string, string>, size: boolean) => {
+  const form = [...sparse.keys()]
+    .filter(k => k !== 'name')
+    .sort()
+    .join()
+  if (
+    size ||
+    !SPARSE_FORMS.includes(form) ||
+    (sparse.has('major') &&
+      (sparse.get('major') !== '1' || sparse.get('minor') !== '0'))
+  ) {
+    throw new Error('invalid GNU sparse fields in a PAX header')
+  }
+}
+
 export class Pax implements HeaderData {
   atime?: Date
   mtime?: Date
@@ -157,6 +188,7 @@ const merge = (a: HeaderData, b?: HeaderData) =>
 const parseKV = (buf: Uint8Array) => {
   const set: Record<string, string | number | Date | boolean> =
     Object.create(null)
+  const sparse = new Map<string, string>()
   let pos = 0
   while (pos < buf.length && buf[pos] !== 0) {
     let sp = pos
@@ -179,8 +211,12 @@ const parseKV = (buf: Uint8Array) => {
     ) {
       throw new Error('invalid PAX record')
     }
-    parseKVLine(set, decodeUtf8(buf, sp + 1, end - 1))
+    parseKVLine(set, decodeUtf8(buf, sp + 1, end - 1), sparse)
     pos = end
+  }
+  if (sparse.size) {
+    checkSparse(sparse, set.size !== undefined)
+    set.sparse = true
   }
   return set
 }
@@ -188,6 +224,7 @@ const parseKV = (buf: Uint8Array) => {
 const parseKVLine = (
   set: Record<string, string | number | Date | boolean>,
   line: string,
+  sparse: Map<string, string>,
 ) => {
   const kv = line.split('=')
   if (kv.length === 1) throw new Error('invalid PAX record')
@@ -199,14 +236,22 @@ const parseKVLine = (
 
   const k = r.replace(/^SCHILY\.(dev|ino|nlink)/, '$1')
 
-  // Each version of the GNU sparse format in PAX headers has a field
-  // with this prefix.
-  if (k.startsWith('GNU.sparse.')) set.sparse = true
-
   // The value ends at the first NUL.
   const joined = kv.join('=')
   const nul = joined.indexOf('\0')
   const v = nul === -1 ? joined : joined.slice(0, nul)
+  // Each version of the GNU sparse format in PAX headers has fields
+  // with this prefix.
+  if (k.startsWith('GNU.sparse.')) {
+    const field = k.slice(11)
+    // Format 0.0 has an `offset` and a `numbytes` for each part of
+    // the file. GNU tar reads the body in a different way after a
+    // second `numblocks`.
+    if (sparse.has(field) && field !== 'offset' && field !== 'numbytes') {
+      throw new Error('invalid GNU sparse fields in a PAX header')
+    }
+    sparse.set(field, v)
+  }
   switch (k) {
     case 'path':
     case 'linkpath':

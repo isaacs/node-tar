@@ -1824,23 +1824,47 @@ describe('GNU sparse entries', () => {
     )
   })
 
-  test('a file with a GNU sparse PAX field is a sparse entry', () => {
-    const { found } = parse([
-      pax([['GNU.sparse.major', '1']]),
+  // The PAX fields of each version of the GNU sparse format.
+  const v10: [string, string][] = [
+    ['GNU.sparse.major', '1'],
+    ['GNU.sparse.minor', '0'],
+    ['GNU.sparse.realsize', '1024'],
+  ]
+  const v01: [string, string][] = [
+    ['GNU.sparse.size', '1024'],
+    ['GNU.sparse.numblocks', '1'],
+    ['GNU.sparse.map', '0,1'],
+  ]
+  const v00: [string, string][] = [
+    ['GNU.sparse.size', '1024'],
+    ['GNU.sparse.numblocks', '2'],
+    ['GNU.sparse.offset', '0'],
+    ['GNU.sparse.numbytes', '1'],
+    ['GNU.sparse.offset', '512'],
+    ['GNU.sparse.numbytes', '1'],
+  ]
+
+  test('a file with GNU sparse PAX fields is a sparse entry', () => {
+    const { found, warnings } = parse([
+      pax([...v10, ['GNU.sparse.name', 'a']]),
       file('GNUSparseFile.0/a', 'map'),
       file('b', 'b'),
-      pax([['GNU.sparse.map', '0,1']], true),
-      file('c', 'c'),
-      hdr({ path: 'd', type: 'Directory' }),
+      pax([['GNU.sparse.name', 'c'], ...v01]),
+      file('GNUSparseFile.0/c', 'c'),
+      pax(v00),
+      file('d', 'dd'),
+      hdr({ path: 'e', type: 'Directory' }),
       EOA,
     ])
+    assert.deepEqual(warnings, [])
     assert.deepEqual(
       found.map(f => [f.entry.path, f.entry.type, f.body]),
       [
         ['GNUSparseFile.0/a', 'SparseFile', 'map'],
         ['b', 'File', 'b'],
-        ['c', 'SparseFile', 'c'],
-        ['d', 'Directory', ''],
+        ['GNUSparseFile.0/c', 'SparseFile', 'c'],
+        ['d', 'SparseFile', 'dd'],
+        ['e', 'Directory', ''],
       ],
     )
   })
@@ -1871,6 +1895,76 @@ describe('GNU sparse entries', () => {
       'a sparse header with no path',
       [sparseHdr({ size: 1024, path: '' }), ext(1, false)],
       'path is required',
+    ],
+    // GHSA-qxm3-8v55-5657: GNU tar skips `realsize` bytes.
+    [
+      'a GNU sparse realsize with no version',
+      [pax([['GNU.sparse.realsize', '1024']]), file('a')],
+      'invalid GNU sparse fields in a PAX header',
+    ],
+    // bsdtar skips `size` bytes.
+    [
+      'a GNU sparse size with version 1.0',
+      [pax([...v10, ['GNU.sparse.size', '1536']]), file('a', 'map')],
+      'invalid GNU sparse fields in a PAX header',
+    ],
+    [
+      'a GNU sparse name with no other field',
+      [pax([['GNU.sparse.name', 'readme']]), file('a')],
+      'invalid GNU sparse fields in a PAX header',
+    ],
+    [
+      'a GNU sparse major that is not 1',
+      [
+        pax([['GNU.sparse.major', '2'], ...v10.slice(1)]),
+        file('a', 'map'),
+      ],
+      'invalid GNU sparse fields in a PAX header',
+    ],
+    [
+      'a GNU sparse minor that is not 0',
+      [
+        pax([v10[0]!, ['GNU.sparse.minor', '1'], v10[2]!]),
+        file('a', 'map'),
+      ],
+      'invalid GNU sparse fields in a PAX header',
+    ],
+    // Python skips `realsize` bytes.
+    [
+      'a PAX size and GNU sparse fields',
+      [pax([['size', '0'], ...v10]), file('a')],
+      'invalid GNU sparse fields in a PAX header',
+    ],
+    // GNU tar skips `size` bytes.
+    [
+      'a second GNU sparse numblocks',
+      [pax([...v01, ['GNU.sparse.numblocks', '1']]), file('a', 'a')],
+      'invalid GNU sparse fields in a PAX header',
+    ],
+    [
+      'a GNU sparse field in a global PAX header',
+      [pax(v10, true), file('a', 'map')],
+      'GNU sparse field in a global PAX header',
+    ],
+    // GNU tar and Python make a link with the sparse name.
+    [
+      'GNU sparse fields for a symbolic link',
+      [
+        pax([...v10, ['GNU.sparse.name', 'readme']]),
+        hdr({ path: 'real', type: 'SymbolicLink', linkpath: 'first' }),
+      ],
+      'GNU sparse PAX fields for a SymbolicLink entry',
+    ],
+    // GNU tar skips `realsize` bytes.
+    [
+      'GNU sparse PAX fields for a header with the GNU magic',
+      [pax(v10), sparseHdr({ size: 0, type: 'File', used: 0, flag: 0 })],
+      'GNU sparse PAX fields with no ustar magic',
+    ],
+    [
+      'GNU sparse PAX fields for a GNU sparse header',
+      [pax(v10), sparseHdr({ size: 1024, flag: 0 })],
+      'GNU sparse PAX fields for a SparseFile entry',
     ],
   ]
   for (const [name, blocks, message] of stops) {

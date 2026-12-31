@@ -33,6 +33,16 @@
   `delete()`, and `create()` with an archive as input, wrote the name
   again for each entry, so a small archive gave very large output.
   (GHSA-9524-3r95-jqrp)
+- `GNU.sparse.` fields in a PAX header stop the archive with a
+  `TAR_BAD_ARCHIVE` error if they are not the complete fields of one
+  GNU sparse format, if a field is there two times, or if the header
+  also has a `size`. So do these fields in a global header, for an
+  entry that is not a file, or for a header with no `ustar` magic.
+  Before, a file with one such field was a sparse entry, and its body
+  had the size of the header. GNU tar, bsdtar, and Python use the
+  sparse size for the body in some of these cases, so an archive
+  could show entries to this package that those programs do not
+  show. (GHSA-qxm3-8v55-5657)
 
 ## 8.1
 

@@ -494,8 +494,77 @@ const sparses: Variant[] = sparseMaps.flatMap(
   },
 )
 
+// GNU sparse fields in a PAX header. With format 1.0, the body
+// starts with a block that has the map. No valid case has a
+// `GNU.sparse.name`: this package gives the name of the header for a
+// sparse entry, and the other programs give the sparse name.
+const paxRecs = (fields: [string, string][]) =>
+  cat(...fields.map(([k, v]) => rec(`GNU.sparse.${k}`, v)))
+const MAP = pad(bytes(`1\n0\n${N}\n`))
+const v10: [string, string][] = [
+  ['major', '1'],
+  ['minor', '0'],
+  ['realsize', String(N)],
+]
+const v01: [string, string][] = [
+  ['size', String(N)],
+  ['numblocks', '1'],
+  ['map', `0,${N}`],
+]
+const v00: [string, string][] = [
+  ['size', String(N)],
+  ['numblocks', '1'],
+  ['offset', '0'],
+  ['numbytes', String(N)],
+]
+const withMap = { h: { size: octal(512 + N, 12) }, ext: MAP }
+const paxSparses: Variant[] = (
+  [
+    ['format 1.0', v10, withMap],
+    ['format 0.1', v01],
+    ['format 0.0', v00],
+    ['realsize', [['realsize', String(N)]], { zero: true }],
+    ['size', [['size', String(N)]], { zero: true }],
+    [
+      'format 1.0 and a size',
+      [...v10, ['size', String(512 + N)]],
+      { h: { size: octal(512, 12) }, ext: MAP },
+    ],
+    ['major 2', [['major', '2'], ...v10.slice(1)], withMap],
+    [
+      'minor 1',
+      [...v10.slice(0, 1), ['minor', '1'], ...v10.slice(2)],
+      withMap,
+    ],
+    [
+      'format 0.1, two numblocks',
+      [...v01, ['numblocks', '1']],
+      { zero: true },
+    ],
+    ['format 0.1 with no map', v01.slice(0, 2), { zero: true }],
+    ['format 0.0 and a map', [...v00, ['map', `0,${N}`]], { zero: true }],
+    ['name', [['name', 'renamed']]],
+  ] as [string, [string, string][], Partial<Variant>?][]
+).flatMap(([label, fields, v]) => [
+  {
+    label: `PAX sparse: ${label}`,
+    meta: paxEntry(paxRecs(fields)),
+    ...v,
+  },
+  {
+    label: `PAX sparse: ${label}, and a PAX size`,
+    meta: paxEntry(cat(rec('size', '0'), paxRecs(fields))),
+    ...v,
+  },
+  {
+    label: `PAX sparse: ${label}, in a global header`,
+    meta: paxEntry(paxRecs(fields), 'g'),
+    ...v,
+  },
+])
+
 const dimensions = [
-  metas,
+  [...metas, ...paxSparses],
   sizes,
   types,
   numbers,

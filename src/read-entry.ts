@@ -4,7 +4,7 @@ import type { EntryTypeName } from './types.js'
 import { concat } from './concat.js'
 
 // The types that can be a sparse file with GNU sparse PAX fields.
-const fileTypes = new Set<EntryTypeName>([
+export const fileTypes = new Set<EntryTypeName>([
   'File',
   'OldFile',
   'ContiguousFile',

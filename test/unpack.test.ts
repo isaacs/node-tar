@@ -417,7 +417,11 @@ describe('symlink in dir path', () => {
 describe('sparse files are not extracted', () => {
   const data = cat(
     ent({ path: 'old', type: 'SparseFile' }, 'packed'),
-    pax([['GNU.sparse.major', '1']]),
+    pax([
+      ['GNU.sparse.major', '1'],
+      ['GNU.sparse.minor', '0'],
+      ['GNU.sparse.realsize', '6'],
+    ]),
     ent({ path: 'GNUSparseFile.0/new', type: 'File' }, 'packed'),
     ent({ path: 'f', type: 'File' }, 'f'),
     EOA,

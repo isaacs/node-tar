@@ -271,7 +271,9 @@ test('encode a pax with no path', () => {
 
 test('a GNU sparse field', () => {
   assert.deepEqual(
-    Pax.parse('22 GNU.sparse.major=1\n'),
+    Pax.parse(
+      '22 GNU.sparse.major=1\n22 GNU.sparse.minor=0\n25 GNU.sparse.realsize=9\n',
+    ),
     pax({ sparse: true }),
   )
   assert.deepEqual(Pax.parse('15 GNU.other=1\n'), pax({}))

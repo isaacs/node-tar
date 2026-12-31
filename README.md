@@ -1006,9 +1006,10 @@ Files, directories, symbolic links, and hard links are extracted.
 Devices, FIFOs, and sparse files are skipped with a
 `TAR_ENTRY_UNSUPPORTED` warning.
 
-A sparse file is an entry of the GNU type `S`, or a file with a
-`GNU.sparse.` field in its PAX header. Its body is a map and the parts
-of the file that are not holes, so it is not the content of the file.
+A sparse file is an entry of the GNU type `S`, or a file with the
+`GNU.sparse.` fields of a GNU sparse format in its PAX header. Its
+body is a map and the parts of the file that are not holes, so it is
+not the content of the file.
 `list()` and `entries()` give the entry with the type `'SparseFile'`,
 and with the path and the size that are in the archive. `create()`
 does not add a sparse entry of another archive.
@@ -1708,6 +1709,12 @@ these:
   if it does not use each of its 21 extents.
 - A header of a different type with the GNU magic, a sparse extent,
   and the byte that says that extension blocks follow.
+- `GNU.sparse.` fields in a PAX header that are not the complete
+  fields of one GNU sparse format (0.0, 0.1, or 1.0, each with or
+  without `GNU.sparse.name`). A field that is there two times, if it
+  is not `offset` or `numbytes`. A PAX `size` in the same header.
+- `GNU.sparse.` fields in a global PAX header, for an entry that is
+  not a file, or for a header that does not have the `ustar` magic.
 - A size field of a header that is not octal digits or a valid
   base-256 number. A field with no digits is 0.
 - A size that is not 0 for a link, a device, a FIFO, or a volume

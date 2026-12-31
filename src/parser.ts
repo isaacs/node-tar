@@ -3,7 +3,7 @@ import { Header } from './header.js'
 import { Pax } from './pax.js'
 import type { EntryTypeName } from './types.js'
 import { ownOptions, type ParserOptions } from './options.js'
-import { EntryData } from './read-entry.js'
+import { EntryData, fileTypes } from './read-entry.js'
 import { tarError, warn, type WarnData, type WarnOptions } from './warn.js'
 
 /** What `Parser.next()` returns. */
@@ -431,6 +431,19 @@ export class Parser<E extends EntryData = EntryData> {
     ) {
       this.#abort('entry with a body and a directory name', header)
     }
+    if (header.sparse) {
+      // GNU tar and Python use `GNU.sparse.name` as the name of an
+      // entry of each type.
+      if (!fileTypes.has(type)) {
+        this.#abort(`GNU sparse PAX fields for a ${type} entry`, header)
+      }
+      // After a different magic, GNU tar does not read the entry as
+      // a sparse file, and uses the sparse size as the size of the
+      // body.
+      if (!magic.startsWith('ustar\0')) {
+        this.#abort('GNU sparse PAX fields with no ustar magic', header)
+      }
+    }
     // Extension blocks come between a GNU sparse header (type `S`)
     // and its body if byte 482 is not 0. GNU tar, bsdtar, and Python
     // all read them only if the header has the GNU magic and uses
@@ -603,6 +616,11 @@ export class Parser<E extends EntryData = EntryData> {
       pax.linkpath !== undefined
     ) {
       this.#abort('size or path in a global PAX header', header)
+    }
+    // GNU tar and Python use a sparse field of a global header for
+    // each entry after it, and bsdtar does not.
+    if (pax.sparse) {
+      this.#abort('GNU sparse field in a global PAX header', header)
     }
     if (
       (pax.uname?.length ?? 0) > MAX_GLOBAL_NAME ||
