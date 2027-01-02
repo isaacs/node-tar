@@ -259,9 +259,11 @@ export class Parser<E extends EntryData = EntryData> {
       const last = n === blockRemain
 
       if (state === META) {
+        // `meta` can have space for one byte after the body.
         const meta = this.#meta as Uint8Array
-        meta.set(chunk.subarray(pos, pos + len), this.#metaLen)
-        this.#metaLen += len
+        const take = Math.min(n, meta.length - this.#metaLen)
+        meta.set(chunk.subarray(pos, pos + take), this.#metaLen)
+        this.#metaLen += take
         if (last) {
           this.#endBody()
           this.#applyMeta(meta)
@@ -507,7 +509,9 @@ export class Parser<E extends EntryData = EntryData> {
         this.#abort(`${type} entry after a PAX header`, header)
       }
       if (size > 0) {
-        this.#meta = new Uint8Array(size)
+        // Keep also the byte after the body, if the last block has
+        // one.
+        this.#meta = new Uint8Array(size + (size % 512 ? 1 : 0))
         this.#metaLen = 0
         this.#state = META
       }
@@ -578,9 +582,18 @@ export class Parser<E extends EntryData = EntryData> {
     })
   }
 
-  #applyMeta(meta: Uint8Array) {
+  #applyMeta(block: Uint8Array) {
     const header = this.#header as Header
     const type = header.type
+    const size = header.size as number
+    const meta = block.subarray(0, size)
+    const long = type.startsWith('NextFile')
+    // GNU tar and Python read a GNU long name to the first NUL, and
+    // Python reads PAX records to the first NUL, also after the size
+    // of the entry. bsdtar stops at the size.
+    if (block[size] && !(long && meta.includes(0))) {
+      this.#abort(`text after the size of a ${type} entry`, header)
+    }
     if (type === 'NextFileHasLongPath') {
       this.#longPath = cstring(meta)
       return

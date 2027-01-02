@@ -77,6 +77,12 @@
   each file entry that has the name of a directory. In 8.2.4, the
   time for an archive with many such entries grew with the square of
   the count of directories. (GHSA-23fc-gqmc-76f3)
+- The parser stops with a `TAR_BAD_ARCHIVE` error at a PAX header
+  with text directly after its size, in the rest of the last block,
+  and at a GNU long name with no NUL that has such text. GNU tar and
+  Python read that text, so they showed a different name, and Python
+  did not show an entry that this package extracts.
+  (GHSA-7xf5-cm36-hcj7)
 - `extract()` removes a directory from its record by the device
   number and the inode number, not by name. On Windows, 8.2.4 emptied
   the record for each file entry that has the name of a directory, so

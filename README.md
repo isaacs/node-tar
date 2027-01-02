@@ -1708,6 +1708,10 @@ these:
   decimal digits.
 - Two PAX headers for one entry, or two GNU long names of the same
   kind for one entry.
+- A PAX header with a byte that is not NUL directly after its size,
+  or a GNU long name that has no NUL and has such a byte. GNU tar and
+  Python read that text as part of the name, and Python reads it as
+  PAX records.
 - A GNU long name entry after the PAX header of the same entry.
 - A PAX `path` after a GNU long name of the same entry, or a PAX
   `linkpath` after a GNU long link name. A PAX header after a GNU

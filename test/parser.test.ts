@@ -974,6 +974,37 @@ describe('bad archives', () => {
     })
   })
 
+  test('bytes after the NUL of a GNU long name are not read', () => {
+    const all = cat(
+      ent(
+        { path: 'l', type: 'NextFileHasLongPath', size: 7 },
+        'run.js\0junk',
+      ),
+      file('a'),
+      ent({ path: 'l', type: 'NextFileHasLongPath' }, 'x'.repeat(512)),
+      file('b'),
+      // A NUL after the size, and then other bytes.
+      ent(
+        { path: 'p', type: 'ExtendedHeader', size: 13 },
+        cat(rec('comment', 'a'), Buffer.from('\0junk')),
+      ),
+      file('c'),
+      EOA,
+    )
+    for (const chunks of [[all], chunked(all, 1), chunked(all, 513)]) {
+      const p = new Parser({})
+      const paths: string[] = []
+      for (const chunk of [...chunks, undefined]) {
+        if (chunk) p.push(chunk)
+        else p.end()
+        for (let ev; (ev = p.next());) {
+          if (ev.type === 'entry') paths.push(ev.entry.path)
+        }
+      }
+      assert.deepEqual(paths, ['run.js', 'x'.repeat(512), 'c'])
+    }
+  })
+
   describe('the parser cannot know the size or the name of an entry', () => {
     // A header with these bytes in the size field.
     const sized = (size: string | number[], h: HeaderData = {}) => {
@@ -1116,6 +1147,39 @@ describe('bad archives', () => {
         'a global PAX linkpath',
         pax([['linkpath', '../../etc/passwd']], true),
         'size or path in a global PAX header',
+      ],
+      // GHSA-7xf5-cm36-hcj7
+      [
+        'a GNU long path with text after its size',
+        ent(
+          { path: 'l', type: 'NextFileHasLongPath', size: 6 },
+          'run.js.txt',
+        ),
+        'text after the size of a NextFileHasLongPath entry',
+      ],
+      [
+        'a GNU long linkpath with text after its size',
+        ent(
+          { path: 'l', type: 'NextFileHasLongLinkpath', size: 6 },
+          'target.txt',
+        ),
+        'text after the size of a NextFileHasLongLinkpath entry',
+      ],
+      [
+        'a PAX header with a record after its size',
+        ent(
+          { path: 'p', type: 'ExtendedHeader', size: 13 },
+          cat(rec('comment', 'a'), rec('size', '1024')),
+        ),
+        'text after the size of a ExtendedHeader entry',
+      ],
+      [
+        'a global PAX header with text after its size',
+        ent(
+          { path: 'p', type: 'GlobalExtendedHeader', size: 13 },
+          cat(rec('comment', 'a'), Buffer.from('x')),
+        ),
+        'text after the size of a GlobalExtendedHeader entry',
       ],
       ['a size with a letter', sized('2000x'), 'invalid size'],
       ['a size with a sign', sized('+2000'), 'invalid size'],
