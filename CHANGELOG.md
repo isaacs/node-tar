@@ -73,6 +73,10 @@
   name of the entry, as with an absolute path. With
   `platform: 'win32'`, the target is decoded as the path is, and
   `extract()` encodes the target of a hard link as it does the path.
+- `extract()` does not read the full record of known directories for
+  each file entry that has the name of a directory. In 8.2.4, the
+  time for an archive with many such entries grew with the square of
+  the count of directories. (GHSA-23fc-gqmc-76f3)
 
 ## 8.1
 

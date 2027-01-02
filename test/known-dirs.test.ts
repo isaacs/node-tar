@@ -72,6 +72,68 @@ test('remove ignores the case and the Unicode form', () => {
   assert.match(known.find(p('a/other')), { depth: 2 })
 })
 
+test('remove after forget, and below a directory with none in it', () => {
+  const known = new KnownDirs()
+  addAll(known, 'a/b', 10)
+  known.remove(p('a/b/c'))
+  known.forget(p('a/b'))
+  known.remove(p('A/B'))
+  assert.match(known.find(p('a/b')), { depth: 1 })
+  known.add(p('a/b'), 2, st(11))
+  known.remove(p('A/B'))
+  assert.match(known.find(p('a/b')), { depth: 1 })
+})
+
+// GHSA-23fc-gqmc-76f3
+test('remove does not read each name of a level', () => {
+  const known = new KnownDirs()
+  // A name this long is normalized again each time.
+  const long = 'x'.repeat(300)
+  const count = 500
+  for (let i = 0; i < count; i++) known.add([long + i], 1, st(i + 1))
+  const { normalize } = String.prototype
+  let calls = 0
+  String.prototype.normalize = function (form) {
+    calls++
+    return normalize.call(this, form)
+  }
+  try {
+    for (let i = 0; i < count; i++) known.remove([long + i])
+  } finally {
+    String.prototype.normalize = normalize
+  }
+  assert.equal(calls, count)
+  assert.equal(known.find([long + 0]), undefined)
+})
+
+test('remove empties the record if a path has many forms', () => {
+  const known = new KnownDirs()
+  // The case forms of a name of 7 letters: 128 names.
+  const forms = Array.from({ length: 128 }, (_, i) =>
+    i
+      .toString(2)
+      .padStart(7, '0')
+      .replaceAll('0', 'a')
+      .replaceAll('1', 'A'),
+  )
+  const fill = (n: number) => {
+    known.clear()
+    known.add(['other'], 1, st(1))
+    forms.slice(0, n).forEach((name, i) => {
+      known.add([name], 1, st(i + 10))
+      known.add([name, 'x'], 2, st(i + 1000))
+    })
+  }
+  fill(65)
+  known.remove(['aaaaaaa', 'X'])
+  assert.match(known.find([forms[64] as string, 'x']), { depth: 1 })
+  assert.match(known.find(['other']), { depth: 1 })
+  fill(66)
+  known.remove(['aaaaaaa', 'X'])
+  assert.equal(known.find([forms[0] as string]), undefined)
+  assert.equal(known.find(['other']), undefined)
+})
+
 test('the record is emptied when it is full', () => {
   const known = new KnownDirs()
   for (let i = 0; i < 32768; i++) known.add([`d${i}`], 1, st(i + 1))
