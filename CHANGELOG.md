@@ -77,6 +77,10 @@
   each file entry that has the name of a directory. In 8.2.4, the
   time for an archive with many such entries grew with the square of
   the count of directories. (GHSA-23fc-gqmc-76f3)
+- `extract()` removes a directory from its record by the device
+  number and the inode number, not by name. On Windows, 8.2.4 emptied
+  the record for each file entry that has the name of a directory, so
+  an archive could make each entry check its full path again.
 
 ## 8.1
 

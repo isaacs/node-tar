@@ -1159,6 +1159,42 @@ describe('directories that the extraction checked before', () => {
       assert(n < 32 * 60 + 6 * count, `${n} lstat calls`)
     })
 
+    for (const platform of ['posix', 'win32'] as const) {
+      const skip =
+        platform === 'posix' && isWindows && 'the cwd has a drive letter'
+      test(
+        `a removed directory keeps the other directories known, ${platform}, ${mode}`,
+        {
+          skip,
+        },
+        async () => {
+          const cwd = testdir({})
+          const deep = 'a/'.repeat(30)
+          const count = 100
+          const { warnings, calls } = await runExtract(
+            mode,
+            { cwd, platform, jobs: 1 },
+            cat(
+              ...Array.from({ length: count }, (_, i) => [
+                dir(`t${i}/`),
+                ent({ path: `t${i}`, type: 'File' }, 'y'),
+                ent({ path: `${deep}f${i}`, type: 'File' }, 'x'),
+              ]).flat(),
+              EOA,
+            ),
+            {},
+          )
+          assert.deepEqual(warnings, [])
+          assert.equal(read(cwd, 't99'), 'y')
+          assert.equal(read(cwd, deep, 'f99'), 'x')
+          // The 30 directories need 60 calls one time. Then the entries
+          // of one turn need 6 at most.
+          const n = lstats(calls)
+          assert(n < 60 + 6 * count, `${n} lstat calls`)
+        },
+      )
+    }
+
     // A different process moves a parent directory, and puts a
     // symbolic link to a different directory in its place.
     test(`a known directory behind a new symbolic link, ${mode}`, async () => {

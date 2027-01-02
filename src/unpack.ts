@@ -564,16 +564,6 @@ export class UnpackBase<
     }
   }
 
-  /**
-   * The extraction removes the directory at this path. On Windows, a
-   * directory can also have a short name, so no directory stays
-   * known.
-   */
-  forgetDir(absolute: string): void {
-    if (this.win32) this.knownDirs.clear()
-    else this.knownDirs.remove(relative(this.cwd, absolute).split('/'))
-  }
-
   /** The error for a link target that goes through a symbolic link. */
   symlinkError(symlink: string, parts: string[]): SymlinkError {
     return new SymlinkError(
@@ -796,7 +786,7 @@ export class Unpack extends UnpackBase<ReadEntry, ExtractOptions> {
         }
       } else if (absolute !== cwd) {
         if (st.isDirectory()) {
-          this.forgetDir(absolute)
+          this.knownDirs.remove(st)
           await fs.rmdir(absolute)
         } else await this.#unlink(absolute)
       }
@@ -1166,7 +1156,7 @@ export class UnpackSync extends UnpackBase<
         }
       } else if (absolute !== cwd) {
         if (st.isDirectory()) {
-          this.forgetDir(absolute)
+          this.knownDirs.remove(st)
           fs.rmdirSync(absolute)
         } else this.#unlink(absolute)
       }

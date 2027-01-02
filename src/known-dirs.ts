@@ -1,25 +1,20 @@
 import type { ExtractStats } from './fs.js'
-import { normalizeUnicode } from './normalize-unicode.js'
 
-type Node = { dev: unknown; ino: unknown; kids?: Level }
-
-/**
- * The directories of one directory, by name. `forms` has the names
- * for each `normalizeUnicode` form, so that `remove()` does not read
- * each name of the level.
- */
-class Level extends Map<string, Node> {
-  forms = new Map<string, Set<string>>()
+type Level = Map<string, Node>
+type Node = {
+  dev: unknown
+  ino: unknown
+  kids?: Level
+  // The level that has this node, and the name of the node in it.
+  up: Level
+  name: string
 }
 
 // The record is emptied when it gets this many directories, so that
 // an archive with many directories does not use much memory.
 const MAX = 32768
 
-// `remove()` empties the record when the names at the levels of its
-// path have more than this many other forms. The work of one call
-// then has a limit.
-const MAX_FORMS = 64
+const idOf = (st: ExtractStats) => `${st.dev}:${st.ino}`
 
 /**
  * The directories that one extraction found with no symbolic link in
@@ -40,11 +35,16 @@ const MAX_FORMS = 64
  * A path is a list of the names from the extraction directory down.
  */
 export class KnownDirs {
-  #kids = new Level()
+  #kids: Level = new Map()
+  // The nodes for each device number and inode number. A node stays
+  // here after it leaves the record, until the record is emptied.
+  #ids = new Map<string, Set<Node>>()
   #size = 0
 
   /** The deepest known directory of a path, and its count of parts. */
-  find(parts: string[]): (Node & { depth: number }) | undefined {
+  find(
+    parts: string[],
+  ): { dev: unknown; ino: unknown; depth: number } | undefined {
     let kids: Level | undefined = this.#kids
     let found: Node | undefined
     let depth = 0
@@ -54,7 +54,7 @@ export class KnownDirs {
       found = node
       kids = node.kids
     }
-    return found && { ...found, depth }
+    return found && { dev: found.dev, ino: found.ino, depth }
   }
 
   /**
@@ -69,17 +69,18 @@ export class KnownDirs {
     for (let i = 0; i < depth - 1; i++) {
       const node = kids.get(parts[i] as string)
       if (!node) return
-      kids = node.kids ??= new Level()
+      kids = node.kids ??= new Map()
     }
     const name = parts[depth - 1] as string
     const old = kids.get(name)
     if (old && old.dev === dev && old.ino === ino) return
     if (++this.#size > MAX) return this.clear()
-    kids.set(name, { dev, ino })
-    const form = normalizeUnicode(name)
-    const names = kids.forms.get(form)
-    if (names) names.add(name)
-    else kids.forms.set(form, new Set([name]))
+    const node = { dev, ino, up: kids, name }
+    kids.set(name, node)
+    const id = idOf(st)
+    const nodes = this.#ids.get(id)
+    if (nodes) nodes.add(node)
+    else this.#ids.set(id, new Set([node]))
   }
 
   /** Remove the directory at this path, and those below it. */
@@ -88,44 +89,28 @@ export class KnownDirs {
     for (let i = 0; kids && i < parts.length - 1; i++) {
       kids = kids.get(parts[i] as string)?.kids
     }
-    const name = parts.at(-1) as string
-    if (kids?.delete(name)) {
-      kids.forms.get(normalizeUnicode(name))?.delete(name)
-    }
+    kids?.delete(parts.at(-1) as string)
   }
 
   /**
-   * Remove each directory whose path can be this path in a file
-   * system that ignores case or Unicode form, and those below it.
-   * If the path has many such forms, the record is emptied.
+   * Remove the directory with this `lstat` result at each path that
+   * it has in the record, and those below it. A directory can have
+   * more than one path in a file system that ignores case or Unicode
+   * form, or that has short names. If the result has no inode
+   * number, the record is emptied.
    */
-  remove(parts: string[]): void {
-    const last = parts.length - 1
-    let levels = [this.#kids]
-    let others = 0
-    for (let i = 0; i <= last; i++) {
-      const form = normalizeUnicode(parts[i] as string)
-      const next: Level[] = []
-      for (const kids of levels) {
-        const names = kids.forms.get(form)
-        if (!names?.size) continue
-        others += names.size - 1
-        if (others > MAX_FORMS) return this.clear()
-        for (const name of names) {
-          if (i === last) kids.delete(name)
-          else {
-            const below = kids.get(name)?.kids
-            if (below) next.push(below)
-          }
-        }
-        if (i === last) kids.forms.delete(form)
-      }
-      levels = next
+  remove(st: ExtractStats): void {
+    if (!st.ino) return this.clear()
+    const id = idOf(st)
+    for (const node of this.#ids.get(id) ?? []) {
+      if (node.up.get(node.name) === node) node.up.delete(node.name)
     }
+    this.#ids.delete(id)
   }
 
   clear(): void {
-    this.#kids = new Level()
+    this.#kids = new Map()
+    this.#ids = new Map()
     this.#size = 0
   }
 }
